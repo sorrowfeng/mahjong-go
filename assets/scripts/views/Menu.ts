@@ -11,9 +11,9 @@ import { Palette, box, button, cream, gold, label, node, tileNode } from './kit'
 type Action = () => void;
 type Option = [string, Action];
 
-// 所有菜单共用一套竖屏安全区域，切换菜单不改变对局数据。
+// 桌面版在 1800×1145 的设计区域内排版，竖屏版保留单列布局。
 export class Menu {
-  constructor(private root: Node, private theme: Palette, private tap: Action) {}
+  constructor(private root: Node, private theme: Palette, private tap: Action, private desktop = false) {}
 
   private option(text: string, action: Action | null, y: number, primary = false, x = 0, w = 548,
                  h = 96, size = 34) {
@@ -32,10 +32,30 @@ export class Menu {
     this.option('返回', action, -477, false, 0, 350, 84);
   }
 
+  private desktopTrim() {
+    const g = node(this.root, 'CornerInlay', 1680, 1020).addComponent(Graphics);
+    g.strokeColor = new Color().fromHEX('#f7cd7899');
+    g.lineWidth = 3;
+    for (const x of [-1, 1]) {
+      for (const y of [-1, 1]) {
+        g.moveTo(x * 680, y * 502);
+        g.lineTo(x * 795, y * 502);
+        g.lineTo(x * 795, y * 465);
+        g.lineTo(x * 832, y * 465);
+        g.lineTo(x * 832, y * 350);
+        g.stroke();
+        box(g, 16, 16, 3, gold, x * 820, y * 490);
+      }
+    }
+  }
+
   home(session: Session | null, actions: {
     play: Action; classic: Action; levels: Action; modes: Action; rules: Action; records: Action; settings: Action;
   }) {
-    const art = node(this.root, 'Hand', 500, 340, 0, 353);
+    if (this.desktop) this.desktopTrim();
+    const titleX = this.desktop ? -395 : 0;
+    const art = node(this.root, 'Hand', 500, 340, titleX, this.desktop ? 129 : 353);
+    if (this.desktop) art.setScale(1.32, 1.32, 1);
     const g = art.addComponent(Graphics);
     for (const sign of [-1, 1]) {
       for (let j = 0; j < 3; j++) {
@@ -51,6 +71,24 @@ export class Menu {
       face.node.setPosition(x, x ? 0 : 36);
       face.node.angle = angle;
     }
+    if (this.desktop) {
+      label(this.root, '麻将消消乐', titleX, -152, 106, cream, 710, true);
+      label(this.root, '点击配对，拖动连消', titleX, -265, 35, gold);
+      const x = 417;
+      const y = session ? 177 : 163;
+      if (session) {
+        label(this.root, session.title + '   ·   已走 ' + session.turn.moves + ' 步', x, 309, 30, gold);
+      }
+      this.option(session ? '继续对局' : '开始游戏', actions.play, y, true, x, 614, 126, 46);
+      this.option('关卡挑战', actions.levels, y - 148, false, x - 160, 294, 106, 36);
+      this.option('更多模式', actions.modes, y - 148, false, x + 160, 294, 106, 36);
+      if (session) this.option('新开经典局', actions.classic, -102, false, x, 614, 98, 33);
+      const bottom = session ? -263 : -155;
+      this.option('玩法', actions.rules, bottom, false, x - 212, 190, 88, 31);
+      this.option('战绩', actions.records, bottom, false, x, 190, 88, 31);
+      this.option('设置', actions.settings, bottom, false, x + 212, 190, 88, 31);
+      return;
+    }
     label(this.root, '麻将消消乐', 0, 141, 81, cream, 690, true);
     label(this.root, session ? session.title + '   ·   已走 ' + session.turn.moves + ' 步' : '点按配对，拖动连消', 0, 47, 29, gold);
     this.option(session ? '继续对局' : '开始游戏', actions.play, -75, true, 0, 560, 114, 40);
@@ -65,7 +103,12 @@ export class Menu {
 
   modes(play: (id: ModeId) => void, back: Action) {
     this.heading('选择模式', '每日挑战  ·  ' + dateSeed());
-    MODE_IDS.forEach((id, i) => this.option(MODES[id].name, () => play(id), 272 - i * 125, id === 'daily'));
+    MODE_IDS.forEach((id, i) => {
+      const x = this.desktop ? (i % 2 ? 232 : -232) : 0;
+      const y = this.desktop ? 192 - Math.floor(i / 2) * 202 : 272 - i * 125;
+      this.option(MODES[id].name, () => play(id), y, id === 'daily', x,
+        this.desktop ? 424 : 548, this.desktop ? 134 : 96);
+    });
     this.back(back);
   }
 
@@ -74,9 +117,11 @@ export class Menu {
     this.heading('关卡挑战', '已解锁  ' + progress.unlocked + ' / ' + LEVELS.length);
     LEVELS.forEach((level, i) => {
       const open = level.id <= progress.unlocked;
-      const x = (i % 3 - 1) * 221, y = 243 - Math.floor(i / 3) * 176;
+      const x = this.desktop ? (i % 4 - 1.5) * 312 : (i % 3 - 1) * 221;
+      const y = this.desktop ? 239 - Math.floor(i / 4) * 223 : 243 - Math.floor(i / 3) * 176;
       this.option(String(level.id).padStart(2, '0') + '  ' + (open ? level.name : '未解锁'),
-        open ? () => play(level.id) : null, y, level.id === progress.unlocked, x, 202, 99, 27);
+        open ? () => play(level.id) : null, y, level.id === progress.unlocked, x,
+        this.desktop ? 278 : 202, 99, this.desktop ? 32 : 27);
       if (open) {
         const stars = progress.stars[level.id] ?? 0;
         label(this.root, stars ? '★'.repeat(stars) : '未通关', x, y - 82, 23, gold, 210);

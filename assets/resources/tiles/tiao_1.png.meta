@@ -1,5 +1,5 @@
 {
-  "ver": "1.0.24",
+  "ver": "1.0.27",
   "importer": "image",
   "imported": true,
   "uuid": "c51442b0-18a6-5cca-a2de-0811a958cf26",
@@ -33,7 +33,7 @@
       "displayName": "tiao_1"
     },
     "f9941": {
-      "ver": "1.0.11",
+      "ver": "1.0.12",
       "importer": "sprite-frame",
       "imported": true,
       "uuid": "c51442b0-18a6-5cca-a2de-0811a958cf26@f9941",
@@ -128,7 +128,7 @@
   "userData": {
     "hasAlpha": true,
     "type": "sprite-frame",
-    "redirect": "c51442b0-18a6-5cca-a2de-0811a958cf26@f9941",
+    "redirect": "c51442b0-18a6-5cca-a2de-0811a958cf26@6c48a",
     "fixAlphaTransparencyArtifacts": false
   }
 }

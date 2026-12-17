@@ -4,12 +4,13 @@ import { calcMaxSlide, collectDragGroup, pixelsToCells, snapOffsetToGrid } from 
 
 export interface Point { x: number; y: number }
 
-// 竖屏将宽关卡转置显示。发牌顺序、存档坐标和连锁优先级仍使用逻辑行列。
-export function layout(board: BoardState, availableHeight: number, portrait = false) {
-  const transpose = portrait && board.width > board.height;
+// 让牌桌长边匹配窗口方向。发牌顺序、存档坐标和连锁优先级仍使用逻辑行列。
+export function layout(board: BoardState, availableHeight: number, portrait = false, availableWidth = 704) {
+  const transpose = portrait ? board.width > board.height
+    : availableWidth > availableHeight && board.width < board.height;
   const cols = transpose ? board.height : board.width;
   const rows = transpose ? board.width : board.height;
-  const dx = Math.min(704 / cols, availableHeight / rows);
+  const dx = Math.min(availableWidth / cols, availableHeight / rows);
   const dy = Math.min(dx * 1.29, availableHeight / rows);
   const width = dx * cols, height = dy * rows;
   const swap = ({row, col}: Position) => transpose ? {row: col, col: row} : {row, col};

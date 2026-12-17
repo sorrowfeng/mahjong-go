@@ -1,5 +1,5 @@
 {
-  "ver": "1.0.24",
+  "ver": "1.0.27",
   "importer": "image",
   "imported": true,
   "uuid": "a06b6ac2-b82c-5e0b-8102-01a2ef74b92a",
@@ -33,7 +33,7 @@
       "displayName": "jian_2"
     },
     "f9941": {
-      "ver": "1.0.11",
+      "ver": "1.0.12",
       "importer": "sprite-frame",
       "imported": true,
       "uuid": "a06b6ac2-b82c-5e0b-8102-01a2ef74b92a@f9941",
@@ -128,7 +128,7 @@
   "userData": {
     "hasAlpha": true,
     "type": "sprite-frame",
-    "redirect": "a06b6ac2-b82c-5e0b-8102-01a2ef74b92a@f9941",
+    "redirect": "a06b6ac2-b82c-5e0b-8102-01a2ef74b92a@6c48a",
     "fixAlphaTransparencyArtifacts": false
   }
 }

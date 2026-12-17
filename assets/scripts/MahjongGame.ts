@@ -28,6 +28,7 @@ export class MahjongGame extends Component {
   private content!: Node;
   private menu!: Menu;
   private height = 0;
+  private desktop = false;
   private loaded = false;
 
   protected start() {
@@ -78,21 +79,23 @@ export class MahjongGame extends Component {
     const theme = palettes[this.settings.theme];
     const visible = view.getVisibleSize();
     const safe = sys.getSafeAreaRect(false);
-    const scale = Math.min(safe.width / 750, safe.height / 1170) || 1;
-    this.height = Math.min(1760, safe.height / scale);
+    this.desktop = safe.width >= safe.height;
+    const width = this.desktop ? 1800 : 750;
+    const scale = Math.min(safe.width / width, safe.height / (this.desktop ? 1145 : 1170)) || 1;
+    this.height = this.desktop ? 1145 : Math.min(1760, safe.height / scale);
     const g = this.background.getComponent(Graphics)!;
     g.clear();
     box(g, visible.width + 4, visible.height + 4, 0, theme.base);
 
-    this.content = node(this.node, screen, 750, this.height, safe.x + safe.width / 2 - visible.width / 2,
+    this.content = node(this.node, screen, width, this.height, safe.x + safe.width / 2 - visible.width / 2,
       safe.y + safe.height / 2 - visible.height / 2);
     this.content.setScale(scale, scale, 1);
-    const panel = node(this.content, 'Felt', 750, this.height).addComponent(Graphics);
-    box(panel, 744, this.height - 8, 42, theme.felt);
-    box(panel, 734, this.height - 18, 39, '#ffd47766', 0, 0, 2);
-    if (screen !== 'play') box(panel, 717, this.height - 35, 33, '#ffd47733', 0, 0, 2);
+    const panel = node(this.content, 'Felt', width, this.height).addComponent(Graphics);
+    box(panel, width - 6, this.height - 8, 42, theme.felt);
+    box(panel, width - 16, this.height - 18, 39, '#ffd47766', 0, 0, 2);
+    if (screen !== 'play') box(panel, width - 33, this.height - 35, 33, '#ffd47733', 0, 0, 2);
 
-    const menu = this.menu = new Menu(this.content, theme, () => this.sound.play('tap'));
+    const menu = this.menu = new Menu(this.content, theme, () => this.sound.play('tap'), this.desktop);
     const home = () => this.show('home');
     const play = () => this.show('play');
     switch (screen) {
@@ -158,7 +161,7 @@ export class MahjongGame extends Component {
         pause: () => { save(s); this.show('pause'); },
         redraw, confirm: (title, detail, yes) => this.confirm(title, detail, yes),
         useCard: id => this.table?.useAid(id, true),
-      }, deal);
+      }, deal, this.desktop);
     } else if (s.status === 'stuck') {
       this.menu.choices('暂无可走的步骤', '剩余牌会保留原位置，免费重排牌面。', [
         ['免费洗牌', () => { s.reshuffle(); save(s); redraw(); }],

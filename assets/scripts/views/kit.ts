@@ -53,17 +53,19 @@ export function label(parent: Node, text: string, x: number, y: number, size: nu
 export function button(parent: Node, theme: Palette, title: string, x: number, y: number,
   w: number, h: number, action: (() => void) | null, primary = false, size = 32) {
   const n = node(parent, title, w, h, x, y);
-  const g = n.addComponent(Graphics);
+  // 按下时只缩放外观，保留完整的鼠标命中区域。
+  const face = node(n, 'ButtonFace', w, h);
+  const g = face.addComponent(Graphics);
   const r = Math.min(26, h * .32);
   box(g, w, h, r, primary ? '#a9692f' : theme.base, 0, -6);
   box(g, w, h, r, primary ? gold : action ? theme.light : theme.base);
   box(g, w - 5, h - 5, r - 2, primary ? '#ffe9ad' : '#ffffff2a', 0, 0, 2);
-  const text = label(n, title, 0, 0, size, primary ? ink : action ? cream : theme.pale, w - 16, true);
+  const text = label(face, title, 0, 0, size, primary ? ink : action ? cream : theme.pale, w - 16, true);
   if (action) {
-    n.on(Node.EventType.TOUCH_START, () => n.setScale(.96, .96, 1));
-    n.on(Node.EventType.TOUCH_CANCEL, () => n.setScale(Vec3.ONE));
+    n.on(Node.EventType.TOUCH_START, () => face.setScale(.96, .96, 1));
+    n.on(Node.EventType.TOUCH_CANCEL, () => face.setScale(Vec3.ONE));
     n.on(Node.EventType.TOUCH_END, () => {
-      n.setScale(Vec3.ONE);
+      face.setScale(Vec3.ONE);
       if (n.activeInHierarchy) action();
     });
   }

@@ -328,3 +328,16 @@ describe('竖屏牌桌', () => {
     expect(game.status).toBe('won');
   });
 });
+
+test('桌面版横向显示 17 列 8 行，鼠标命中及拖动方向与提示一致', () => {
+  const s = new Session();
+  const desktop = layout(s.board, 845, false, 1640);
+  expect(desktop.width / desktop.dx).toBeCloseTo(17);
+  expect(desktop.height / desktop.dy).toBeCloseTo(8);
+  const a = s.hint().start;
+  expect(desktop.hit(desktop.center(a))).toEqual({ row: a.row, col: a.col });
+  const game = withBoard([[1, null], [2, 1], [1, 2]]);
+  const grid = layout(game.board, 845, false, 1640);
+  const drag = motion(game.board, {row: 0, col: 0}, grid, 0, -grid.dy);
+  expect(drag).toMatchObject({direction: 'horizontal', delta: 1});
+});

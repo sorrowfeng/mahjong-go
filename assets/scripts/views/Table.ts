@@ -40,25 +40,27 @@ export class Table {
   private savedAt: number;
 
   constructor(root: Node, height: number, private session: Session, private settings: Settings,
-              private sound: Sound, private nav: Navigation, deal: boolean) {
+              private sound: Sound, private nav: Navigation, deal: boolean, desktop = false) {
     const theme = palettes[settings.theme];
     const top = height / 2;
     this.savedAt = session.elapsed;
-    label(root, session.title, -155, top - 59, 36, cream, 355, true);
-    this.clock = label(root, '', 91, top - 59, 34, gold, 160, true);
-    button(root, theme, '暂停', 269, top - 57, 130, 68, () => {
+    const titleY = top - 66;
+    label(root, session.title, desktop ? -651 : -155, titleY, 36, cream, 355, true);
+    this.clock = label(root, '', desktop ? 454 : 91, titleY, 34, gold, 160, true);
+    button(root, theme, '暂停', desktop ? 718 : 269, titleY, desktop ? 192 : 130, 68, () => {
       if (this.ready) nav.pause();
     }, false, 28);
 
     const line = root.addComponent(Graphics);
-    box(line, 675, 2, 1, '#ffffff26', 0, top - 112);
-    this.score = label(root, '', -210, top - 154, 29, gold, 250, true);
-    this.steps = label(root, '', 0, top - 154, 28, cream, 205);
-    this.message = label(root, '', 207, top - 154, 26, theme.pale, 244);
+    box(line, desktop ? 1660 : 675, 2, 1, '#ffffff26', 0, top - 115);
+    const hudY = desktop ? titleY : top - 154;
+    this.score = label(root, '', desktop ? -306 : -210, hudY, 29, gold, 250, true);
+    this.steps = label(root, '', desktop ? -70 : 0, hudY, 28, cream, 205);
+    this.message = label(root, '', desktop ? 171 : 207, hudY, 26, theme.pale, 244);
 
-    this.grid = layout(session.board, height - 380, true);
+    this.grid = desktop ? layout(session.board, height - 300, false, 1640) : layout(session.board, height - 380, true);
     const grid = this.grid;
-    this.board = node(root, 'Board', grid.width, grid.height, 0, -14);
+    this.board = node(root, 'Board', grid.width, grid.height, 0, desktop ? 10 : -14);
     const tray = this.board.addComponent(Graphics);
     box(tray, grid.width + 20, grid.height + 20, 18, theme.base);
     box(tray, grid.width + 20, grid.height + 20, 18, '#ffdd943d', 0, 0, 2);
@@ -84,9 +86,10 @@ export class Table {
     this.board.on(Node.EventType.TOUCH_END, this.release, this);
     this.board.on(Node.EventType.TOUCH_CANCEL, this.cancel, this);
 
+    const spacing = (desktop ? 291 : 176) * (settings.leftHanded ? -1 : 1);
     const tool = (i: number, name: string, run: () => void) =>
-      button(root, theme, name, (i - 1.5) * (settings.leftHanded ? -176 : 176), -top + 79,
-        161, 92, () => { if (this.ready) run(); }, false, 29);
+      button(root, theme, name, (i - 1.5) * spacing, -top + 84,
+        desktop ? 256 : 161, 88, () => { if (this.ready) run(); }, false, 29);
     this.hintText = tool(0, '提示', () => this.assist('hint'));
     tool(1, '撤销', () => this.assist('undo'));
     tool(2, '洗牌 ' + session.stock.reshuffle, () => {

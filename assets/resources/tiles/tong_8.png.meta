@@ -1,5 +1,5 @@
 {
-  "ver": "1.0.24",
+  "ver": "1.0.27",
   "importer": "image",
   "imported": true,
   "uuid": "6f4fc745-c999-57ed-b041-7026d13964ef",
@@ -33,7 +33,7 @@
       "displayName": "tong_8"
     },
     "f9941": {
-      "ver": "1.0.11",
+      "ver": "1.0.12",
       "importer": "sprite-frame",
       "imported": true,
       "uuid": "6f4fc745-c999-57ed-b041-7026d13964ef@f9941",
@@ -128,7 +128,7 @@
   "userData": {
     "hasAlpha": true,
     "type": "sprite-frame",
-    "redirect": "6f4fc745-c999-57ed-b041-7026d13964ef@f9941",
+    "redirect": "6f4fc745-c999-57ed-b041-7026d13964ef@6c48a",
     "fixAlphaTransparencyArtifacts": false
   }
 }

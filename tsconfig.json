@@ -2,6 +2,9 @@
   "extends": "./temp/tsconfig.cocos.json",
   "compilerOptions": {
     "strict": true,
-    "noEmit": true
-  }
+    "noEmit": true,
+    "lib": ["ES2019"],
+    "skipLibCheck": true
+  },
+  "include": ["assets/scripts/**/*.ts"]
 }

@@ -12,7 +12,8 @@
     "typecheck": "tsc -p tsconfig.check.json",
     "check": "npm run typecheck && node tools/creator-meta.mjs --check && npm run coverage",
     "build:android": "node tools/build-native.mjs android",
-    "build:ios": "node tools/build-native.mjs ios"
+    "build:ios": "node tools/build-native.mjs ios",
+    "build:mac": "node tools/build-native.mjs mac && node tools/mac-app.mjs"
   },
   "devDependencies": {
     "@babel/preset-env": "^7.29.7",
