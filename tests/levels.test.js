@@ -1,8 +1,11 @@
-import { LEVELS, LEVEL_COUNT, getLevel, hasLevel, defaultProgress, loadProgress, saveProgress, isUnlocked, recordLevelResult, levelStarThresholds, makeLevel, pickTypes } from '../js/levels.js';
+import { useMemoryStorage } from './memoryStorage';
+import { LEVELS, LEVEL_COUNT, getLevel, hasLevel, defaultProgress, loadProgress, saveProgress, isUnlocked, recordLevelResult, levelStarThresholds, makeLevel, pickTypes } from '../assets/scripts/systems/levels';
+
+const storage = useMemoryStorage();
 
 describe('levels', () => {
   beforeEach(() => {
-    localStorage.clear();
+    storage.clear();
   });
 
   describe('关卡定义', () => {
@@ -82,7 +85,7 @@ describe('levels', () => {
     });
 
     test('loadProgress 损坏容错', () => {
-      localStorage.setItem('mahjong-progress-v1', '{bad json');
+      storage.setItem('mahjong-progress-v1', '{bad json');
       expect(loadProgress().unlocked).toBe(1);
     });
 
@@ -120,6 +123,15 @@ describe('levels', () => {
     test('0 星不记录', () => {
       const next = recordLevelResult(defaultProgress(), 1, 0);
       expect(next.stars[1]).toBeUndefined();
+      expect(next.unlocked).toBe(1);
+    });
+
+    test('禁止跳关与非正关卡，重玩低星不会降低进度', () => {
+      const p = defaultProgress();
+      expect(isUnlocked(p, 0)).toBe(false);
+      expect(recordLevelResult(p, 3, 3)).toBe(p);
+      const next = recordLevelResult(p, 1, 3);
+      expect(recordLevelResult(next, 1, 1)).toEqual(next);
     });
 
     test('非法关卡返回原进度', () => {
@@ -146,6 +158,12 @@ describe('levels', () => {
     test('pickTypes 返回期望的牌型数量', () => {
       expect(pickTypes({ wan: 9, tiao: 9, tong: 9, zi: 7 }).count).toBe(34);
       expect(pickTypes({ wan: 5, tiao: 5, tong: 5, zi: 3 }).count).toBe(18);
+    });
+
+    test('关卡配置中牌数不对或副数为奇数时及时报错', () => {
+      const invalid = { id: 99, name: 'x', rows: 4, cols: 4, wan: 4, tiao: 4, zi: 0, tong: 0, copies: 4 };
+      expect(() => makeLevel(invalid)).toThrow(RangeError);
+      expect(() => makeLevel({ ...invalid, copies: 3, rows: 6 })).toThrow(RangeError);
     });
 
     test('makeLevel 生成满棋盘关卡', () => {

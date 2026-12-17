@@ -1,28 +1,13 @@
-// settings.test.js — 设置模块：normalize/load/save/apply 纯逻辑
-// applySettings 涉及 soundController/bgmController 的 AudioContext，
-// 这里 mock 掉音频控制器，只验证状态机与 DOM 副作用。
-
-jest.mock('../js/soundController.js', () => ({
-  SoundController: {
-    setVolume: jest.fn(),
-  },
-}));
-
-jest.mock('../js/bgmController.js', () => ({
-  BgmController: {
-    setVolume: jest.fn(),
-  },
-}));
-
+import { useMemoryStorage } from './memoryStorage';
 const {
-  SETTINGS_KEY, DEFAULTS, ANIM_SPEEDS,
+  SETTINGS_KEY, DEFAULTS, ANIM_SPEEDS, THEMES, isValidTheme,
   normalizeSettings, loadSettings, saveSettings, resetSettings, applySettings,
-} = require('../js/settings.js');
-const { SoundController } = require('../js/soundController.js');
-const { BgmController } = require('../js/bgmController.js');
+} = require('../assets/scripts/systems/settings');
+
+const storage = useMemoryStorage();
 
 function setStored(raw) {
-  localStorage.setItem(SETTINGS_KEY, raw);
+  storage.setItem(SETTINGS_KEY, raw);
 }
 
 describe('settings.normalizeSettings', () => {
@@ -65,7 +50,7 @@ describe('settings.normalizeSettings', () => {
 });
 
 describe('settings.load/save/reset', () => {
-  beforeEach(() => localStorage.clear());
+  beforeEach(() => storage.clear());
 
   test('无存档返回默认', () => {
     expect(loadSettings()).toEqual(DEFAULTS);
@@ -90,34 +75,21 @@ describe('settings.load/save/reset', () => {
 });
 
 describe('settings.applySettings', () => {
-  let body;
-  beforeEach(() => {
-    localStorage.clear();
-    document.documentElement.removeAttribute('data-theme');
-    body = document.body;
-    body.classList.remove('colorblind', 'left-handed');
-    jest.clearAllMocks();
+  test('四套主题可用，非法主题回退到默认主题', () => {
+    expect(THEMES.map(t => t.id)).toEqual(['default', 'dark', 'fresh', 'sunset']);
+    expect(THEMES.every(t => t.name && isValidTheme(t.id))).toBe(true);
+    expect(isValidTheme('unknown')).toBe(false);
+    expect(applySettings({ theme: 'unknown' }).theme).toBe(DEFAULTS.theme);
   });
 
-  test('应用主题属性到 <html>，非法主题回退默认', () => {
-    applySettings({ theme: 'dark' });
-    expect(document.documentElement.getAttribute('data-theme')).toBe('dark');
-    applySettings({ theme: 'bad-theme' });
-    expect(document.documentElement.hasAttribute('data-theme')).toBe(false);
-  });
-
-  test('同步音量到音频控制器', () => {
-    applySettings({ soundVolume: 0.66, bgmVolume: 0.33 });
-    expect(SoundController.setVolume).toHaveBeenCalledWith(0.66);
-    expect(BgmController.setVolume).toHaveBeenCalledWith(0.33);
-  });
-
-  test('切换色弱/左手 body 辅助类', () => {
-    applySettings({ colorBlind: true, leftHanded: true });
-    expect(body.classList.contains('colorblind')).toBe(true);
-    expect(body.classList.contains('left-handed')).toBe(true);
-    applySettings({ colorBlind: false, leftHanded: false });
-    expect(body.classList.contains('colorblind')).toBe(false);
-    expect(body.classList.contains('left-handed')).toBe(false);
+  test('向视图与音频回调传递规范化后的设置', () => {
+    const apply = jest.fn();
+    const settings = applySettings({
+      theme: 'dark', soundVolume: 2, bgmVolume: 0.33, animSpeed: 2, colorBlind: true, leftHanded: true,
+    }, apply);
+    expect(apply).toHaveBeenCalledWith({
+      theme: 'dark', soundVolume: 1, bgmVolume: 0.33, animSpeed: 2, colorBlind: true, leftHanded: true,
+    });
+    expect(apply).toHaveBeenCalledWith(settings);
   });
 });

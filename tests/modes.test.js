@@ -1,7 +1,7 @@
-import { MODES, MODE_IDS, DEFAULT_MODE_ID, isValidMode, getMode, hasTimeBudget, hasMoveBudget, mulberry32, hashSeed, dateSeed, dailyRngForDate, resolveRng } from '../js/modes.js';
-import { generateDeck, shuffleDeck } from '../js/tileDefinitions.js';
+import { MODES, MODE_IDS, DEFAULT_MODE_ID, isValidMode, getMode, hasTimeBudget, hasMoveBudget, mulberry32, hashSeed, dateSeed, dailyRngForDate, resolveRng } from '../assets/scripts/systems/modes';
+import { generateDeck, shuffleDeck } from '../assets/scripts/core/tileDefinitions';
 
-describe('modes.js 模式定义', () => {
+describe('modes 模式定义', () => {
   test('定义合法模式集合', () => {
     expect(MODE_IDS).toContain('classic');
     expect(MODE_IDS).toContain('timed60');
@@ -33,7 +33,7 @@ describe('modes.js 模式定义', () => {
   });
 });
 
-describe('modes.js 种子化随机', () => {
+describe('modes 种子化随机', () => {
   test('mulberry32 确定性', () => {
     const a = mulberry32(42);
     const b = mulberry32(42);

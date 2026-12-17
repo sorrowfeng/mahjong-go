@@ -1,11 +1,11 @@
 // tests/hintReproducibility.test.js
 
-import { DIR } from '../js/constants.js';
-import { generateDeck, shuffleDeck } from '../js/tileDefinitions.js';
-import { createBoardFromDeck } from '../js/boardState.js';
-import { selectGroup, collectDragGroup, applySlide } from '../js/movementLogic.js';
-import { findHint } from '../js/hintSystem.js';
-import { hasAnyPair, isDeadlock, resolveChainElimination } from '../js/gameLogic.js';
+import { DIR } from '../assets/scripts/core/constants';
+import { generateDeck, shuffleDeck } from '../assets/scripts/core/tileDefinitions';
+import { createBoardFromDeck } from '../assets/scripts/core/boardState';
+import { selectGroup, collectDragGroup, applySlide } from '../assets/scripts/core/movementLogic';
+import { findHint } from '../assets/scripts/core/hintSystem';
+import { hasAnyPair, isDeadlock, resolveChainElimination } from '../assets/scripts/core/gameLogic';
 
 //
 // 回归测试：提示（findHint）给出的方案必须是玩家用拖拽能真实复现的。

@@ -1,0 +1,134 @@
+{
+  "ver": "1.0.24",
+  "importer": "image",
+  "imported": true,
+  "uuid": "75187044-3df1-51eb-a33f-e595ceaa300a",
+  "files": [
+    ".json",
+    ".png"
+  ],
+  "subMetas": {
+    "6c48a": {
+      "ver": "1.0.22",
+      "importer": "texture",
+      "imported": true,
+      "uuid": "75187044-3df1-51eb-a33f-e595ceaa300a@6c48a",
+      "files": [
+        ".json"
+      ],
+      "subMetas": {},
+      "userData": {
+        "wrapModeS": "clamp-to-edge",
+        "wrapModeT": "clamp-to-edge",
+        "minfilter": "linear",
+        "magfilter": "linear",
+        "mipfilter": "none",
+        "anisotropy": 0,
+        "isUuid": true,
+        "imageUuidOrDatabaseUri": "75187044-3df1-51eb-a33f-e595ceaa300a",
+        "visible": false
+      },
+      "id": "6c48a",
+      "name": "texture",
+      "displayName": "tiao_4"
+    },
+    "f9941": {
+      "ver": "1.0.11",
+      "importer": "sprite-frame",
+      "imported": true,
+      "uuid": "75187044-3df1-51eb-a33f-e595ceaa300a@f9941",
+      "files": [
+        ".json"
+      ],
+      "subMetas": {},
+      "userData": {
+        "trimType": "none",
+        "trimThreshold": 1,
+        "rotated": false,
+        "offsetX": 0,
+        "offsetY": 0,
+        "trimX": 0,
+        "trimY": 0,
+        "width": 122,
+        "height": 160,
+        "rawWidth": 122,
+        "rawHeight": 160,
+        "borderTop": 0,
+        "borderBottom": 0,
+        "borderLeft": 0,
+        "borderRight": 0,
+        "isUuid": true,
+        "imageUuidOrDatabaseUri": "75187044-3df1-51eb-a33f-e595ceaa300a@6c48a",
+        "atlasUuid": "",
+        "packable": true,
+        "pixelsToUnit": 100,
+        "pivotX": 0.5,
+        "pivotY": 0.5,
+        "meshType": 0,
+        "vertices": {
+          "rawPosition": [
+            -61,
+            -80,
+            0,
+            61,
+            -80,
+            0,
+            -61,
+            80,
+            0,
+            61,
+            80,
+            0
+          ],
+          "indexes": [
+            0,
+            1,
+            2,
+            2,
+            1,
+            3
+          ],
+          "uv": [
+            0,
+            160,
+            122,
+            160,
+            0,
+            0,
+            122,
+            0
+          ],
+          "nuv": [
+            0,
+            0,
+            1,
+            0,
+            0,
+            1,
+            1,
+            1
+          ],
+          "minPos": [
+            -61,
+            -80,
+            0
+          ],
+          "maxPos": [
+            61,
+            80,
+            0
+          ]
+        }
+      },
+      "id": "f9941",
+      "name": "spriteFrame",
+      "displayName": "tiao_4"
+    }
+  },
+  "userData": {
+    "hasAlpha": true,
+    "type": "sprite-frame",
+    "redirect": "75187044-3df1-51eb-a33f-e595ceaa300a@f9941",
+    "fixAlphaTransparencyArtifacts": false
+  }
+}

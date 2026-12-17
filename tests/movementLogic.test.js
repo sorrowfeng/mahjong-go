@@ -1,7 +1,7 @@
 // tests/movementLogic.test.js
 
-import { DIR } from '../js/constants.js';
-import { selectGroup, calcMaxSlide, applySlide, pixelsToCells, snapOffsetToGrid, clampDelta } from '../js/movementLogic.js';
+import { DIR } from '../assets/scripts/core/constants';
+import { selectGroup, calcMaxSlide, applySlide, pixelsToCells, snapOffsetToGrid, clampDelta } from '../assets/scripts/core/movementLogic';
 
 
 /** 创建一张测试用牌 */
@@ -298,4 +298,11 @@ describe('clampDelta()', () => {
   test('delta=0 原样返回', () => {
     expect(clampDelta(0, 5, 5)).toBe(0);
   });
+});
+
+test('传入实际格距时，横竖屏使用各自的格距计算拖动与吸附', () => {
+  expect(pixelsToCells(120, DIR.HORIZONTAL, 40)).toBe(3);
+  expect(pixelsToCells(-135, DIR.VERTICAL, 45)).toBe(-3);
+  expect(snapOffsetToGrid(74, DIR.HORIZONTAL, 40)).toBe(80);
+  expect(snapOffsetToGrid(-125, DIR.VERTICAL, 45)).toBe(-135);
 });

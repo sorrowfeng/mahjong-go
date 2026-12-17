@@ -1,7 +1,10 @@
-import { ITEMS_KEY, DEFAULT_STOCK, ITEM_META, ITEM_IDS, emptyStock, loadItems, saveItems, isValidItem, getCount, grantItems, spendItem } from '../js/items.js';
+import { useMemoryStorage } from './memoryStorage';
+import { ITEMS_KEY, DEFAULT_STOCK, ITEM_META, ITEM_IDS, emptyStock, loadItems, saveItems, isValidItem, getCount, grantItems, spendItem } from '../assets/scripts/systems/items';
 
-describe('items.js 道具库存', () => {
-  beforeEach(() => localStorage.clear());
+const storage = useMemoryStorage();
+
+describe('items 道具库存', () => {
+  beforeEach(() => storage.clear());
 
   test('emptyStock 返回默认库存', () => {
     const s = emptyStock();
@@ -23,7 +26,7 @@ describe('items.js 道具库存', () => {
   });
 
   test('loadItems：损坏数据返回默认', () => {
-    localStorage.setItem(ITEMS_KEY, 'not-json');
+    storage.setItem(ITEMS_KEY, 'not-json');
     expect(loadItems()).toEqual(DEFAULT_STOCK);
   });
 

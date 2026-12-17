@@ -1,10 +1,10 @@
 // tests/gameLogic.test.js
 
-import { DIR } from '../js/constants.js';
-import { generateDeck } from '../js/tileDefinitions.js';
-import { countRemainingTiles, createBoardFromDeck, createEmptyBoard, setTile } from '../js/boardState.js';
-import { applySlide } from '../js/movementLogic.js';
-import { scanLineForPairs, applyOneWave, checkVictory, findAllPairs, resolveChainElimination, resolveNewPairChain } from '../js/gameLogic.js';
+import { DIR } from '../assets/scripts/core/constants';
+import { generateDeck } from '../assets/scripts/core/tileDefinitions';
+import { countRemainingTiles, createBoardFromDeck, createEmptyBoard, setTile } from '../assets/scripts/core/boardState';
+import { applySlide } from '../assets/scripts/core/movementLogic';
+import { scanLineForPairs, applyOneWave, checkVictory, findAllPairs, resolveChainElimination, resolveNewPairChain, reshuffleRemainingTiles, isDeadlock } from '../assets/scripts/core/gameLogic';
 
 
 // ─── 辅助函数 ────────────────────────────────────────────────────────────────
@@ -21,8 +21,8 @@ function makeTile(tileTypeId, instanceId = tileTypeId) {
 function buildBoard(grid2d) {
   const height = grid2d.length;
   const width = grid2d[0].length;
-  const grid = grid2d.map(row =>
-    row.map((v, col) => (v === null ? null : makeTile(v, v * 100 + col)))
+  const grid = grid2d.map((row, r) =>
+    row.map((v, col) => (v === null ? null : makeTile(v, r * width + col)))
   );
   return { grid, width, height };
 }
@@ -191,30 +191,25 @@ describe('applyOneWave()', () => {
   });
 
   test('去重：同一张牌同时参与行和列配对，只消其中一对', () => {
-    // 构造：(0,0) 和 (0,1) 同行配对；(0,0) 和 (1,0) 同列配对
-    // 所有牌的 typeId=1
-    // 布局:  col0 col1
-    // row0:  1    1
-    // row1:  1    null
-    // row2:  1    null
-    // 行扫描: (0,0)+(0,1) 配对
-    // 列扫描 col0: (0,0)+(1,0) 配对（(0,0) 被使用了）
-    // 去重后: (0,0) 已在 usedKeys 中，所以列配对被跳过
-    // 实际消除: 只有 (0,0) 和 (0,1) 被消除
+    const board = buildBoard([
+      [1, 1],
+      [1, null],
+    ]);
+    const { eliminated, newState } = applyOneWave(board);
+    expect(eliminated).toHaveLength(1);
+    expect(newState.grid[0]).toEqual([null, null]);
+    expect(newState.grid[1][0]).not.toBeNull();
+  });
+
+  test('三连同牌与横向配对重叠，未参与横向配对的两张仍可消除', () => {
     const board = buildBoard([
       [1, 1],
       [1, null],
       [1, null],
     ]);
     const { eliminated, newState } = applyOneWave(board);
-    // 只有一对被消除（行配对优先，列配对中的 (0,0) 已被占用）
-    expect(eliminated).toHaveLength(1);
-    // (0,0) 和 (0,1) 被消除
-    expect(newState.grid[0][0]).toBeNull();
-    expect(newState.grid[0][1]).toBeNull();
-    // col0 的 (1,0) 和 (2,0) 不受影响
-    expect(newState.grid[1][0]).not.toBeNull();
-    expect(newState.grid[2][0]).not.toBeNull();
+    expect(eliminated).toHaveLength(2);
+    expect(checkVictory(newState)).toBe(true);
   });
 
   test('三连同牌批量消除时仍避免同一张牌被重复消除', () => {
@@ -241,12 +236,9 @@ describe('resolveChainElimination()', () => {
   });
 
   test('连锁消除：消除后产生新配对', () => {
-    // row0: [1, 1, 2, 2]
-    // 第一波消除 (1,1) → row0: [null, null, 2, 2]
-    // 第二波消除 (2,2) → row0: 全空
-    const board = buildBoard([[1, 1, 2, 2]]);
+    const board = buildBoard([[2, 1, 1, 2]]);
     const waves = resolveChainElimination(board);
-    expect(waves.length).toBeGreaterThanOrEqual(1);
+    expect(waves).toHaveLength(2);
     // 最终 state 应该全空
     const finalState = waves[waves.length - 1].stateAfter;
     expect(countRemainingTiles(finalState)).toBe(0);
@@ -302,4 +294,28 @@ describe('checkVictory()', () => {
     const { newState } = applyOneWave(board);
     expect(checkVictory(newState)).toBe(true);
   });
+});
+
+test('拖动产生两波消除时，两波均不触及存量配对', () => {
+  const before = buildBoard([
+    [1, 2, 1],
+    [2, null, null],
+    [3, 3, null],
+  ]);
+  const group = [{ row: 1, col: 0, tile: before.grid[1][0] }];
+  const after = applySlide(before, group, DIR.HORIZONTAL, 1);
+  const waves = resolveNewPairChain(before, after);
+  expect(waves.map(w => w.eliminated[0].a.tile.tileTypeId)).toEqual([2, 1]);
+  expect(countRemainingTiles(waves[1].stateAfter)).toBe(2);
+  expect(waves[1].stateAfter.grid[2]).toEqual(before.grid[2]);
+});
+
+test('重排在随机结果重复时仍能解除死局，不更改原有的牌型数量和实例编号', () => {
+  const before = buildBoard([[0, 1, 0, 1]]);
+  expect(isDeadlock(before)).toBe(true);
+  const result = reshuffleRemainingTiles(before, () => 0.999);
+  expect(isDeadlock(result)).toBe(false);
+  expect(result.grid[0].map(t => t.instanceId)).toEqual([0, 1, 2, 3]);
+  expect(result.grid[0].map(t => t.tileTypeId).sort()).toEqual([0, 0, 1, 1]);
+  expect(before.grid[0].map(t => t.tileTypeId)).toEqual([0, 1, 0, 1]);
 });
