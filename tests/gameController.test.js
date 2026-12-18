@@ -130,6 +130,16 @@ describe('handleTileClick 基础流转', () => {
     expect(document.getElementById('board').querySelectorAll('.tile').length).toBe(1);
   });
 
+  test('旧局消除动画结束时不会移除新局的同编号牌', async () => {
+    const original = snapshotOf([[makeTile(1, 0, 1), makeTile(2, 0, 1)]]);
+    restoreFromSnapshot(original);
+    const pending = handleTileClick({row: 0, col: 0});
+    restoreFromSnapshot(original);
+    await pending;
+    expect(getPhase()).toBe('IDLE');
+    expect(document.querySelectorAll('#board .tile')).toHaveLength(2);
+  });
+
   test('点击无法消除的牌：不产生变化', async () => {
     const A = makeTile(1, 0, 1);
     const B = makeTile(2, 1, 2); // 不同 tileTypeId，不构成配对
@@ -264,7 +274,6 @@ describe('胜利判定', () => {
   });
 
   test('胜利结算后 getResultInfo 返回正确秒数/分数/星级（存卡片数据源）', async () => {
-    // 经典模式默认不计分，先切到计分模式以便 settlement 产生分数
     await initNewGame({ mode: 'classic' });
     // 造一个只剩一对的计分局面并消除 → 胜利
     const A = makeTile(1, 0, 1);
@@ -282,7 +291,7 @@ describe('胜利判定', () => {
     expect(info.moves).toBe(6); // snapshot moveCount=5 + 消除这一对 = 6
     expect(info.hints).toBe(2);
     // 分数/星级来自结算缓存而非 DOM 文本反解
-    expect(info.score == null || Number.isFinite(info.score)).toBe(true);
+    expect(info.score).toBe(100);
     expect(info.stars).toBeGreaterThanOrEqual(0);
     expect(info.modeName).toBeTruthy();
   });
@@ -317,6 +326,18 @@ describe('存档往返', () => {
     expect(snap.hintCount).toBe(2);
     expect(snap.grid[0][0].instanceId).toBe(1);
     expect(snap.grid[0][2]).toBeNull();
+  });
+
+  test('旧版存档可以继续，保存新快照后不会再回退到旧局', () => {
+    const saved = snapshotOf([[makeTile(0, 0, 1), makeTile(1, 0, 1)]], {moveCount: 9});
+    localStorage.setItem('mahjong-save-v1', JSON.stringify(saved));
+    expect(loadSaveSnapshot()).toEqual(saved);
+    restoreFromSnapshot(loadSaveSnapshot());
+    persistSave();
+    expect(loadSaveSnapshot()).toMatchObject({version: 2, modeId: 'classic', moveCount: 9});
+    expect(localStorage.getItem('mahjong-save-v1')).toBeNull();
+    clearSave();
+    expect(loadSaveSnapshot()).toBeNull();
   });
 
   test('损坏的存档返回 null 而不是抛错', () => {
@@ -355,11 +376,11 @@ describe('initNewGame', () => {
 // ── P1：模式 / 计分 / 道具 / 限时 / 步数 ─────────────────────────────
 
 describe('P1 模式系统', () => {
-  test('initNewGame 默认经典模式，计分关闭', async () => {
+  test('initNewGame 默认经典模式，分数从零开始', async () => {
     await initNewGame();
     const info = getModeInfo();
     expect(info.modeId).toBe('classic');
-    expect(info.mode.scoring).toBe(false);
+    expect(info.mode.scoring).toBe(true);
     expect(getScoreInfo().total).toBe(0);
   });
 
@@ -440,14 +461,15 @@ describe('P1 计分系统', () => {
     expect(getBestScore('timed60')).not.toBeNull();
   });
 
-  test('经典模式（scoring:false）不显示计分结算', async () => {
+  test('经典模式通关结算显示得分并记录最佳成绩', async () => {
     const A = makeTile(1, 0, 1);
     const B = makeTile(2, 0, 1);
     restoreFromSnapshot(snapshotOf([[A, B]])); // v1 classic
     await handleTileClick({ row: 0, col: 0 });
     expect(getPhase()).toBe('VICTORY');
     const scoreEl = document.getElementById('victory-score-display');
-    expect(scoreEl.textContent || '').toBe('');
+    expect(scoreEl.textContent).toContain('得分：100');
+    expect(getBestScore('classic')).toMatchObject({total: 100});
   });
 });
 
@@ -461,17 +483,12 @@ describe('P1 道具系统', () => {
     expect(getItems().reshuffle).toBe(before - 1);
   });
 
-  test('useItem 库存不足失败', async () => {
-    await initNewGame();
-    // 清空 hammer 库存
-    localStorage.setItem('mahjong-items-v1', JSON.stringify({ reshuffle: 0, undo: 0, hint: 0, hammer: 0 }));
-    // gameController 的 itemStock 已缓存旧值，需重新加载
-    // useItem 内部每次重新 loadItems（itemStock 已有值则不重载），因此无法从外部改
-    // 直接构造耗尽场景：多次 use 至空
-    let ok = true;
-    let guard = 0;
-    while (ok && guard < 10) { ok = useItem('hammer'); guard++; }
-    expect(ok).toBe(false);
+  test('锤子库存为零时无法激活', () => {
+    localStorage.setItem('mahjong-items-v1', JSON.stringify({ hammer: 0 }));
+    restoreFromSnapshot(snapshotOf([[makeTile(0, 1, 2), makeTile(1, 1, 2)]]));
+    expect(useItem('hammer')).toBe(false);
+    expect(isHammerPending()).toBe(false);
+    expect(getItems().hammer).toBe(0);
   });
 
   test('锤子：pendingHammer 后点击可消除对触发连锁消除', async () => {
@@ -483,10 +500,18 @@ describe('P1 道具系统', () => {
     restoreFromSnapshot({ ...snapshotOf([[A, B, null, null, C]]), version: 2, modeId: 'classic' });
     expect(useItem('hammer')).toBe(true);
     expect(isHammerPending()).toBe(true);
+    expect(getItems().hammer).toBe(2);
+    await handleTileClick({row: 0, col: 4}); // 无效点击
+    expect(getItems().hammer).toBe(2);
+    expect(useItem('hammer')).toBe(true); // 取消
+    expect(isHammerPending()).toBe(false);
+    expect(getItems().hammer).toBe(2);
+    useItem('hammer');
     await handleTileClick({ row: 0, col: 0 });
     expect(getState().grid[0][0]).toBeNull();
     expect(getState().grid[0][1]).toBeNull();
     expect(isHammerPending()).toBe(false);
+    expect(getItems().hammer).toBe(1);
     expect(getPhase()).toBe('IDLE');
   });
 
@@ -495,9 +520,9 @@ describe('P1 道具系统', () => {
     const A = makeTile(1, 0, 1);
     const B = makeTile(2, 1, 2); // 不配对
     restoreFromSnapshot({ ...snapshotOf([[A, B, null, null, null]]), version: 2, modeId: 'classic' });
-    expect(useItem('hammer')).toBe(true);
+    expect(useItem('hammer')).toBe(false);
+    expect(getItems().hammer).toBe(2);
     await handleTileClick({ row: 0, col: 0 });
-    // 不配对 → 不消除（保留 pendingHammer）
     expect(getState().grid[0][0]).not.toBeNull();
   });
 });

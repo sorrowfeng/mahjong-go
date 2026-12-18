@@ -1,7 +1,7 @@
 import { setTiles } from './boardState.js';
 import { countRemainingTiles } from './boardState.js';
-import { findHint } from './hintSystem.js';
-import { TILE_TYPES } from './tileDefinitions.js';
+import { findHint, pairKey } from './hintSystem.js';
+import { TILE_TYPES, shuffleDeck } from './tileDefinitions.js';
 import { scanLineForPairs, findAllPairs, hasAnyPair } from './pairDetection.js';
 
 // gameLogic.js — 消除规则1/2统一实现 + 连锁消除
@@ -95,16 +95,7 @@ function isDeadlock(state) {
  */
 function resolveNewPairChain(stateBefore, stateAfterDrag) {
   // 构建拖动前存量配对的 key 集合（instanceId 排序后拼接）
-  const beforeKeys = new Set();
-  for (const { a, b } of findAllPairs(stateBefore)) {
-    const ids = [a.tile.instanceId, b.tile.instanceId].sort((x, y) => x - y);
-    beforeKeys.add(`${ids[0]}-${ids[1]}`);
-  }
-
-  function pairKey({ a, b }) {
-    const ids = [a.tile.instanceId, b.tile.instanceId].sort((x, y) => x - y);
-    return `${ids[0]}-${ids[1]}`;
-  }
+  const beforeKeys = new Set(findAllPairs(stateBefore).map(pairKey));
 
   function isNewPair(pair) {
     return !beforeKeys.has(pairKey(pair));
@@ -148,8 +139,8 @@ function resolveNewPairChain(stateBefore, stateAfterDrag) {
 }
 
 // 死局重排：保留所有牌的位置，随机重新分配剩余牌型
-// 保证重排后至少存在一个可消除配对，最多重试200次
-function reshuffleRemainingTiles(state) {
+// 保证合法的非空棋盘至少有一步可走（点击或拖动）。
+function reshuffleRemainingTiles(state, rng = Math.random) {
   const occupied = [];
   for (let r = 0; r < state.height; r++) {
     for (let c = 0; c < state.width; c++) {
@@ -160,15 +151,6 @@ function reshuffleRemainingTiles(state) {
   if (occupied.length === 0) return state;
 
   const typeIds = occupied.map(o => o.tile.tileTypeId);
-
-  function fisherYates(arr) {
-    const a = arr.slice();
-    for (let i = a.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [a[i], a[j]] = [a[j], a[i]];
-    }
-    return a;
-  }
 
   function buildState(shuffledIds) {
     const ops = occupied.map((o, i) => {
@@ -191,11 +173,23 @@ function reshuffleRemainingTiles(state) {
   }
 
   for (let attempt = 0; attempt < 200; attempt++) {
-    const newState = buildState(fisherYates(typeIds));
+    const newState = buildState(shuffleDeck(typeIds, rng));
     // 可解性检查：重排后必须不是死局（有直接配对，或存在能产生配对的移动）
     if (!isDeadlock(newState)) return newState;
   }
-  return buildState(fisherYates(typeIds));
+
+  // 若随机序列反复给出死局，将相同的两张牌放在同行或同列无遮挡的位置。
+  // occupied 按行优先排列，向后找到的第一张同行或同列的牌与当前牌之间没有遮挡。
+  for (let i = 0; i < occupied.length; i++) {
+    const { row, col } = occupied[i];
+    const j = occupied.findIndex((other, k) => k > i && (other.row === row || other.col === col));
+    if (j < 0) continue;
+    const match = typeIds.findIndex((id, k) => k !== i && id === typeIds[i]);
+    if (match < 0) continue;
+    [typeIds[j], typeIds[match]] = [typeIds[match], typeIds[j]];
+    return buildState(typeIds);
+  }
+  return state;
 }
 
 export { applyOneWave, eliminateTiles, resolveChainElimination, checkVictory, isDeadlock, resolveNewPairChain, reshuffleRemainingTiles };

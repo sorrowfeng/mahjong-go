@@ -17,7 +17,7 @@
 const MODES = Object.freeze({
   classic: {
     id: 'classic', name: '经典', timeBudget: null, moveBudget: null,
-    undoLimit: null, hintLimit: null, seedType: 'random', scoring: false,
+    undoLimit: null, hintLimit: null, seedType: 'random', scoring: true,
   },
   timed60: {
     id: 'timed60', name: '限时 60 秒', timeBudget: 60, moveBudget: null,

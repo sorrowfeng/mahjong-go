@@ -1,14 +1,8 @@
-// sw.js — Service Worker：离线可玩 + 版本更新提示
-//
-// 缓存策略：
-//  - 预缓存（install）：HTML / CSS / JS / 图标 / 首页截图
-//  - 运行时缓存（fetch）：麻将牌图片（首次访问后缓存，离线可玩）
-//  - 更新（activate）：清理旧版本缓存；新 SW 就绪时 postMessage 通知页面提示刷新
-//
-// 注意：SW 仅在 HTTP(S) 或 localhost 环境下生效，`file://` 直接打开时
-// 浏览器不会注册 SW，游戏仍可正常运行（只是无离线能力）。
+// 按注册范围隔离缓存，兼容站点根目录和 GitHub Pages 的项目子路径。
+const SCOPE = self.registration.scope;
+const CACHE_PREFIX = 'mahjong-go:' + SCOPE + ':';
+const CACHE = CACHE_PREFIX + 'v2';
 
-const CACHE = 'mahjong-v1';
 const APP_SHELL = [
   './',
   './index.html',
@@ -24,6 +18,7 @@ const APP_SHELL = [
   './js/boardState.js',
   './js/gameLogic.js',
   './js/movementLogic.js',
+  './js/pairDetection.js',
   './js/hintSystem.js',
   './js/renderer.js',
   './js/animationController.js',
@@ -41,77 +36,69 @@ const APP_SHELL = [
   './js/stats.js',
   './js/settings.js',
   './js/dragController.js',
+  './js/announcer.js',
+  './js/keyboardNav.js',
+  './js/share.js',
   './js/tutorial.js',
   './js/gameController.js',
   './js/main.js',
   './js/sw-register.js',
+  './assets/icon.ico',
   './assets/icon-180.png',
   './assets/icon-192.png',
   './assets/icon-512.png',
 ];
 
-// 安装：预缓存应用外壳
-self.addEventListener('install', (event) => {
-  event.waitUntil(
-    caches.open(CACHE).then((cache) => cache.addAll(APP_SHELL)).then(() => self.skipWaiting())
-  );
+for (const [suit, count] of Object.entries({ wan: 9, tiao: 9, tong: 9, feng: 4, jian: 3 })) {
+  for (let i = 1; i <= count; i++) APP_SHELL.push(`./assets/images/tiles/${suit}_${i}.png`);
+}
+
+const urls = new Set(APP_SHELL.map(file => new URL(file, SCOPE).href));
+
+self.addEventListener('install', event => {
+  event.waitUntil(caches.open(CACHE)
+    .then(cache => cache.addAll([...urls]))
+    .then(() => self.skipWaiting()));
 });
 
-// 激活：清理旧缓存，接管控制
-self.addEventListener('activate', (event) => {
-  event.waitUntil(
-    caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
-      .then(() => self.clients.claim())
-  );
+async function clearOldCaches() {
+  for (const key of await caches.keys()) {
+    if (key.startsWith(CACHE_PREFIX) && key !== CACHE) {
+      await caches.delete(key);
+    } else if (key === 'mahjong-v1') {
+      // 旧版没有按 scope 分区，保留可能属于同域其他项目的缓存。
+      const entries = await (await caches.open(key)).keys();
+      if (entries.length && entries.every(request => urls.has(request.url))) await caches.delete(key);
+    }
+  }
+}
+
+self.addEventListener('activate', event => {
+  event.waitUntil(clearOldCaches().then(() => self.clients.claim()));
 });
 
-// 主资源：网络优先（HTML/CSS/JS 保证拿到最新），失败回退缓存（离线）
-async function networkFirst(request) {
+// 牌图和图标优先使用本版本缓存，页面与脚本优先联网。离线时带查询参数的入口也能命中。
+async function load(request, url) {
+  const cache = await caches.open(CACHE);
+  const cached = await cache.match(url);
+  if (cached && /\.(png|ico)$/i.test(url)) return cached;
   try {
-    const fresh = await fetch(request);
-    const cache = await caches.open(CACHE);
-    cache.put(request, fresh.clone());
-    return fresh;
-  } catch (e) {
-    const cached = await caches.match(request);
+    const response = await fetch(request);
+    if (!response.ok) return cached || response;
+    await cache.put(url, response.clone()).catch(() => {});
+    return response;
+  } catch {
     return cached || Response.error();
   }
 }
 
-// 静态资源（图片）：缓存优先，离线可玩
-async function cacheFirst(request) {
-  const cached = await caches.match(request);
-  if (cached) return cached;
-  try {
-    const fresh = await fetch(request);
-    const cache = await caches.open(CACHE);
-    cache.put(request, fresh.clone());
-    return fresh;
-  } catch (e) {
-    return Response.error();
-  }
-}
-
-self.addEventListener('fetch', (event) => {
-  const { request } = event;
-  if (request.method !== 'GET') return;
-  const url = new URL(request.url);
-  if (url.origin !== self.location.origin) return;
-
-  const isShell = APP_SHELL.includes(url.pathname.replace(/^\//, './') === '.' ? './' : url.pathname) ||
-    url.pathname === '/' ||
-    url.pathname.endsWith('index.html');
-  const isAsset = /\.(png|jpg|jpeg|webp|gif|ico|svg)$/i.test(url.pathname);
-
-  if (isAsset) {
-    event.respondWith(cacheFirst(request));
-  } else {
-    event.respondWith(networkFirst(request));
-  }
+self.addEventListener('fetch', event => {
+  if (event.request.method !== 'GET') return;
+  const url = new URL(event.request.url);
+  url.search = '';
+  if (urls.has(url.href)) event.respondWith(load(event.request, url.href));
 });
 
-// 新版本就绪时通知页面刷新
-self.addEventListener('message', (event) => {
+self.addEventListener('message', event => {
   if (event.data === 'SKIP_WAITING') self.skipWaiting();
 });

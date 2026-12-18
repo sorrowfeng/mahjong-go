@@ -1,8 +1,15 @@
 import { DIR } from './constants.js';
 import { collectDragGroup, calcMaxSlide, applySlide } from './movementLogic.js';
-import { hasAnyPair } from './pairDetection.js';
+import { findAllPairs, hasAnyPair } from './pairDetection.js';
 
 // hintSystem.js — 提示算法
+
+// 提示和连锁按同一对实例判定，平移已有配对不会产生消除。
+function pairKey({ a, b }) {
+  const x = a.tile.instanceId;
+  const y = b.tile.instanceId;
+  return x < y ? `${x}-${y}` : `${y}-${x}`;
+}
 
 /**
  * 找到一个有效的可操作提示。
@@ -25,6 +32,7 @@ import { hasAnyPair } from './pairDetection.js';
  * start:     {row, col, tile} 玩家应该按住的那张牌（提示动画会标记它）
  */
 function findHint(state) {
+  const existing = new Set(findAllPairs(state).map(pairKey));
   for (let r = 0; r < state.height; r++) {
     for (let c = 0; c < state.width; c++) {
       if (!state.grid[r][c]) continue;
@@ -38,7 +46,10 @@ function findHint(state) {
           for (let d = 1; d <= max; d++) {
             const delta = sign * d;
             const proposed = applySlide(state, group, direction, delta);
-            if (hasAnyPair(proposed)) {
+            const makesPair = existing.size === 0
+              ? hasAnyPair(proposed)
+              : findAllPairs(proposed).some(pair => !existing.has(pairKey(pair)));
+            if (makesPair) {
               return {
                 group,
                 direction,
@@ -55,4 +66,4 @@ function findHint(state) {
   return null; // 无可行移动步骤
 }
 
-export { findHint };
+export { findHint, pairKey };

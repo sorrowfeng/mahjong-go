@@ -262,6 +262,7 @@
    可合成；无 filter 无 box-shadow 关键帧，逐帧成本低） */
 .tile--hint {
   z-index: 80;
+  background: linear-gradient(165deg, #fff6b5, #ffda6d);
   border-color: #f4c84f;
   outline: 3px solid rgba(255, 220, 104, 0.88);
   outline-offset: 3px;
@@ -300,48 +301,29 @@
   }
 }
 
+/* 将方向指示放在起始牌角落，避免遮住相邻牌和越出边缘。 */
 .tile__hint-arrow {
   position: absolute;
   z-index: 4;
-  width: 0;
-  height: 0;
-  border: 9px solid transparent;
+  right: 3%;
+  bottom: 5%;
+  width: clamp(13px, calc(var(--tile-w) * .4), 34px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: #073f37;
+  box-shadow: 0 0 0 1px #fff5d9;
   pointer-events: none;
-  filter: drop-shadow(0 1px 2px rgba(31, 83, 54, 0.45));
-  animation: tile-hint-arrow 1080ms ease-in-out infinite;
 }
-
-.tile__hint-arrow[data-dir="right"] {
-  left: 100%;
-  top: 50%;
-  margin: -9px 0 0 5px;
-  border-left-color: #ffb020;
-  --hint-arrow-nudge: translate(5px, 0);
+.tile__hint-arrow::after {
+  content: "";
+  position: absolute;
+  inset: 18%;
+  background: #fff5d9;
+  clip-path: polygon(0 42%, 65% 42%, 40% 17%, 53% 4%, 100% 50%, 53% 96%, 40% 83%, 65% 58%, 0 58%);
 }
-
-.tile__hint-arrow[data-dir="left"] {
-  right: 100%;
-  top: 50%;
-  margin: -9px 5px 0 0;
-  border-right-color: #ffb020;
-  --hint-arrow-nudge: translate(-5px, 0);
-}
-
-.tile__hint-arrow[data-dir="down"] {
-  top: 100%;
-  left: 50%;
-  margin: 5px 0 0 -9px;
-  border-top-color: #ffb020;
-  --hint-arrow-nudge: translate(0, 5px);
-}
-
-.tile__hint-arrow[data-dir="up"] {
-  bottom: 100%;
-  left: 50%;
-  margin: 0 0 5px -9px;
-  border-bottom-color: #ffb020;
-  --hint-arrow-nudge: translate(0, -5px);
-}
+.tile__hint-arrow[data-dir="left"] { transform: rotate(180deg); }
+.tile__hint-arrow[data-dir="down"] { transform: rotate(90deg); }
+.tile__hint-arrow[data-dir="up"] { transform: rotate(-90deg); }
 
 /* 教学标记：目标牌金色光晕、锚点牌绿色光晕。
  * 与 hint 类似但用 transform 关键帧而非 filter —— 整盘多张教学牌时可合成。 */

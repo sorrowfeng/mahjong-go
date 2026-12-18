@@ -2,7 +2,7 @@ import { SoundController } from './soundController.js';
 import { BgmController } from './bgmController.js';
 import { showTutorial, hideTutorial } from './tutorial.js';
 import { initDragController } from './dragController.js';
-import { handleDragEnd, handleTileClick, handleHint, handleUndo, handleNewGame, doReshuffle, hideReshuffleConfirm, initNewGame, startTeachingLevel, exitTeachingLevel, showRotateHint, refreshTeachingHighlights, getState, getPhase, isTeachingModeActive, loadSaveSnapshot, restoreFromSnapshot, showResumeConfirm, hideResumeConfirm, persistSave, useItem, getItems, getModeInfo, getScoreInfo, getMoveRemaining, cancelHammer, finishTimedOut, getLevelInfo, getResultInfo } from './gameController.js';
+import { handleDragEnd, handleTileClick, requestTool, handleNewGame, confirmDecision, hideVictoryScreen, hideReshuffleConfirm, initNewGame, startTeachingLevel, exitTeachingLevel, showRotateHint, refreshTeachingHighlights, getState, getPhase, isTeachingModeActive, loadSaveSnapshot, restoreFromSnapshot, showResumeConfirm, hideResumeConfirm, persistSave, getItems, getModeInfo, getScoreInfo, getMoveRemaining, cancelHammer, finishTimedOut, getLevelInfo, getResultInfo } from './gameController.js';
 import { findHint } from './hintSystem.js';
 import { collectDragGroup } from './movementLogic.js';
 import { findAllPairs, hasAnyPair } from './pairDetection.js';
@@ -38,9 +38,9 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   // 游戏内按钮绑定
-  document.getElementById('btn-hint').addEventListener('click', handleHint);
+  document.getElementById('btn-hint').addEventListener('click', () => requestTool('hint'));
 
-  document.getElementById('btn-undo').addEventListener('click', handleUndo);
+  document.getElementById('btn-undo').addEventListener('click', () => requestTool('undo'));
   // "新游戏"按钮：先隐藏可能仍在显示的提示消息（deadlock/reshuffle/rotate），
   // 避免上一局死局提示在 flashElement 3 秒窗口内残影到新一局。
   const dismissFlashMessages = () => {
@@ -51,11 +51,15 @@ document.addEventListener('DOMContentLoaded', () => {
     dismissFlashMessages();
     handleNewGame();
   });
-  document.getElementById('btn-new-victory').addEventListener('click', () => {
+  function replay(nextLevel = false) {
+    const { level } = getLevelInfo();
     dismissFlashMessages();
-    handleNewGame();
-  });
-  document.getElementById('btn-reshuffle-ok').addEventListener('click', doReshuffle);
+    hideVictoryScreen();
+    initNewGame(level ? {level: level.id + Number(nextLevel)} : {mode: getModeInfo().modeId});
+  }
+  document.getElementById('btn-new-victory').addEventListener('click', () => replay());
+  document.getElementById('btn-next-level').addEventListener('click', () => replay(true));
+  document.getElementById('btn-reshuffle-ok').addEventListener('click', confirmDecision);
   document.getElementById('btn-reshuffle-cancel').addEventListener('click', hideReshuffleConfirm);
   document.getElementById('btn-teaching-exit').addEventListener('click', exitTeachingLevel);
 
@@ -267,10 +271,7 @@ document.addEventListener('DOMContentLoaded', () => {
       btn.dataset.item = id;
       btn.title = meta.name;
       btn.innerHTML = `<span class="item-btn__icon">${meta.icon}</span><span class="item-btn__count">${getCount(items, id)}</span>`;
-      btn.addEventListener('click', () => {
-        useItem(id);
-        refreshItemBar();
-      });
+      btn.addEventListener('click', () => requestTool(id));
       itemBar.appendChild(btn);
     }
   }
@@ -422,6 +423,14 @@ document.addEventListener('DOMContentLoaded', () => {
   // 800ms 后第一次执行时 kbController 已就绪，避开 TDZ。
   setInterval(syncKeyboardUI, 800);
 
+  // 不把发牌或动画中的临时状态覆盖到正常存档。
+  const saveActive = () => {
+    if (getPhase() === 'IDLE' && getState()) persistSave();
+  };
+  setInterval(() => { if (!document.hidden) saveActive(); }, 5000);
+  window.addEventListener('pagehide', saveActive);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) saveActive(); });
+
   // 初始化道具栏（显示库存）
   refreshItemBar();
 
@@ -515,7 +524,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     if (e.key === 'h' || e.key === 'H') {
-      if (!onVictory) handleHint();
+      if (!onVictory) requestTool('hint');
       return;
     }
     if (e.key === 'n' || e.key === 'N') {

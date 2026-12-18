@@ -1,21 +1,21 @@
-import { GAME_STATE, MAX_UNDO_STEPS, MAX_SHUFFLE_RETRIES, recalcLayout, recalcTileSizeOnly, setBoardLayout, DIR } from './constants.js';
+import { BOARD_COLS, BOARD_ROWS, GAME_STATE, MAX_UNDO_STEPS, MAX_SHUFFLE_RETRIES, recalcLayout, recalcTileSizeOnly, setBoardLayout, DIR } from './constants.js';
 import { createBoardFromDeck, cloneState, countRemainingTiles } from './boardState.js';
 import { findAllPairs, hasAnyPair, eliminateTiles, resolveNewPairChain, resolveChainElimination, checkVictory, isDeadlock, reshuffleRemainingTiles } from './gameLogic.js';
 import { findHint } from './hintSystem.js';
 import { renderBoard, diffRenderBoard, resetGroupTransform, getTileElement } from './renderer.js';
 import { runDealAnimation, runEliminationSequence, animateSlide, animateRevert, animateHint, animateInvalidTile, clearHintAnimation } from './animationController.js';
 import { SoundController } from './soundController.js';
-import { formatTime, getElapsedSeconds, startTimer, startTimerFromElapsed, stopTimer, resetTimer, pauseTimer, resumeTimer, startCountdown, getRemainingSeconds, stopCountdown } from './timer.js';
+import { formatTime, getElapsedSeconds, startTimer, stopTimer, resetTimer, pauseTimer, resumeTimer, startCountdown, getRemainingSeconds, stopCountdown } from './timer.js';
 import { preloadTileImages } from './imagePreload.js';
 import { TILE_TYPES, generateDeck, shuffleDeck } from './tileDefinitions.js';
 import { applySlide } from './movementLogic.js';
 import { hideTutorial } from './tutorial.js';
 import { recordGameStart, recordGameResult } from './stats.js';
-import { burstAtElement, confetti } from './particles.js';
-import { MODES, getMode, hasTimeBudget, hasMoveBudget, resolveRng, mulberry32, hashSeed } from './modes.js';
+import { confetti } from './particles.js';
+import { getMode, hasTimeBudget, hasMoveBudget, dailyRngForDate, dateSeed, mulberry32, hashSeed } from './modes.js';
 import { createScore, addWave, settleScore, defaultStarThresholds, recordScore } from './score.js';
-import { loadItems, saveItems, spendItem, getCount } from './items.js';
-import { getLevel, loadProgress, saveProgress, recordLevelResult, levelStarThresholds } from './levels.js';
+import { ITEM_META, loadItems, saveItems, spendItem, getCount } from './items.js';
+import { LEVEL_COUNT, getLevel, loadProgress, saveProgress, recordLevelResult, levelStarThresholds } from './levels.js';
 import { recordEvent } from './achievements.js';
 import { announce } from './announcer.js';
 
@@ -30,21 +30,13 @@ let gameGeneration = 0; // 每次新游戏自增，使旧 async 任务失效
 let moveCount = 0;  // 有效操作步数（拖动产生消除 + 点击消除）
 let hintCount = 0;  // 使用提示次数
 
-// 本局累计（上报给 stats.js）
-let pairsThisGame = 0;    // 本局累计消除对数
-let maxComboThisGame = 0; // 本局最高连击
-
 // 当前模式与计分/道具状态（P1 游戏性）
 let currentMode = null;        // 当前模式对象（modes.js 里的定义）
 let modeId = 'classic';        // 当前模式 id
 let scoreAcc = null;           // 计分累计器（score.js createScore 产物）
-let chainIndex = 0;            // 当前连锁进行到的波数（同一次消除操作的连锁编号）
 let itemStock = null;          // 道具库存（items.js 加载）
 let pendingHammer = false;     // 锤子待消除态：下一次点击任一可消除对即触发
-let hammerPairCache = null;    // 锤子选中的待消除对（用于 UI 高亮，可选）
-let timedOut = false;          // 限时模式是否已超时结算
 let lastScoreGain = 0;         // 最近一次得分增量（供 UI 飘字/动画）
-let maxChainThisGame = 0;      // 本局最长连锁波数
 let undoUsedThisGame = 0;      // 本局已用撤销次数（模式 undoLimit 限制）
 let currentLevel = null;       // 当前关卡（关卡模式时非 null，levels.js 定义）
 
@@ -58,7 +50,7 @@ function _recordResultInfo({ elapsed, moves, hints, score, stars, won }) {
     elapsed: Math.max(0, Math.floor(elapsed || 0)),
     moves: moves || 0,
     hints: hints || 0,
-    score: Number.isFinite(score) && score > 0 ? score : null,
+    score: Number.isFinite(score) && score >= 0 ? score : null,
     stars: stars || 0,
     modeName: (currentMode && currentMode.name) || (modeId === 'classic' ? '经典模式' : modeId),
     levelId: currentLevel ? currentLevel.id : null,
@@ -70,7 +62,7 @@ function getResultInfo() {
   return _lastResultInfo;
 }
 
-const COMBO_WINDOW_MS = 10000;
+const COMBO_WINDOW_SECONDS = 10;
 const TEACHING_LAYOUT = { width: 9, height: 5 };
 const TEACHING_STEPS = [
   {
@@ -165,7 +157,6 @@ let teachingStepIndex = 0;
 let teachingCompleted = false;
 let comboCount = 0;
 let lastComboAt = 0;
-let comboResetTimer = null;
 
 // 动画期间的"待执行点击"：玩家在消除动画尚未结束时点下的最后一击。
 // 动画结束后立即补执行，让连续点击消除"跟手"，不吞操作。
@@ -199,8 +190,8 @@ function getScoreInfo() {
   return {
     total: scoreAcc ? scoreAcc.total : 0,
     pairs: scoreAcc ? scoreAcc.pairs : 0,
-    maxCombo: maxComboThisGame,
-    maxChain: maxChainThisGame,
+    maxCombo: scoreAcc?.maxCombo ?? 0,
+    maxChain: scoreAcc?.maxChain ?? 0,
     lastGain: lastScoreGain,
   };
 }
@@ -331,7 +322,9 @@ function showTeachingTargetHint(step = TEACHING_STEPS[teachingStepIndex]) {
   }
 
   if (hintGroup.length > 0) {
-    animateHint(hintGroup);
+    const origin = step.drag?.group[0];
+    const start = origin && hintGroup.find(mark => mark.row === origin.row && mark.col === origin.col);
+    animateHint(hintGroup, start ? {...step.drag, start} : null);
   }
 }
 
@@ -483,53 +476,73 @@ function leaveTeachingMode() {
 function resetCombo() {
   comboCount = 0;
   lastComboAt = 0;
-  if (comboResetTimer !== null) {
-    clearTimeout(comboResetTimer);
-    comboResetTimer = null;
-  }
 }
 
-function countEliminatedPairs(waves) {
-  return waves.reduce((total, wave) => total + wave.eliminated.length, 0);
+function elapsedSeconds() {
+  return hasTimeBudget(currentMode)
+    ? Math.max(0, currentMode.timeBudget - getRemainingSeconds())
+    : getElapsedSeconds();
 }
 
-function registerCombo(gain = 1) {
-  const now = Date.now();
-  const comboGain = Math.max(1, gain);
-  const withinWindow = lastComboAt > 0 && now - lastComboAt <= COMBO_WINDOW_MS;
-  comboCount = withinWindow ? comboCount + comboGain : comboGain;
+// 点击、拖动、锤子共用同一次提交，动画只展示已提交的结果。
+function commitMove(waves) {
+  if (!isTeachingMode) pushUndo(boardState);
+  moveCount++;
+  const now = elapsedSeconds();
+  const gain = waves.reduce((n, wave) => n + wave.eliminated.length, 0);
+  comboCount = (now - lastComboAt <= COMBO_WINDOW_SECONDS ? comboCount : 0) + gain;
   lastComboAt = now;
-
-  if (comboResetTimer !== null) clearTimeout(comboResetTimer);
-  comboResetTimer = setTimeout(resetCombo, COMBO_WINDOW_MS);
-
-  return {
-    count: comboCount,
-    gain: comboGain,
-    windowMs: COMBO_WINDOW_MS,
-  };
+  const previous = scoreAcc.total;
+  waves.forEach((wave, i) => {
+    scoreAcc = addWave(scoreAcc, {
+      pairs: wave.eliminated.length, chainIndex: i + 1, comboCount,
+    });
+  });
+  lastScoreGain = scoreAcc.total - previous;
+  boardState = waves[waves.length - 1].stateAfter;
+  // 最后一对在时限内提交就算通关，结算不扣除播放动画的时间。
+  if (checkVictory(boardState)) pauseTimer();
+  else if (getMoveRemaining() !== 0) persistSave();
+  return { count: comboCount, gain, windowMs: COMBO_WINDOW_SECONDS * 1000 };
 }
 
-// 初始化新游戏
-// options: { mode }  模式 id（缺省 = 经典）。向后兼容：无参数即经典模式。
-// 构建关卡棋盘（关卡模式专用）。
-// 设置固定布局 + 种子化洗牌（可复现），并保证开局有直接可消除配对。
-function _buildLevelState(level) {
-  const deck = generateDeck({ tileTypeIds: level.tileTypeIds, copies: level.copies });
-  const rng = mulberry32(hashSeed(level.seed));
-  let state = null;
-  for (let attempt = 0; attempt <= MAX_SHUFFLE_RETRIES; attempt++) {
-    const candidate = createBoardFromDeck(shuffleDeck(deck, rng), {
-      width: level.cols, height: level.rows,
-    });
+function dealBoard(level) {
+  const deck = generateDeck(level || {});
+  const daily = currentMode.seedType === 'daily';
+  const rng = level ? mulberry32(hashSeed(level.seed))
+    : daily ? dailyRngForDate(currentMode.dailyDate) : Math.random;
+  const size = level ? {width: level.cols, height: level.rows}
+    : daily ? {width: 8, height: 17} : {};
+  let state;
+  for (let i = 0; i < MAX_SHUFFLE_RETRIES; i++) {
+    const candidate = createBoardFromDeck(shuffleDeck(deck, rng), size);
     if (hasAnyPair(candidate)) { state = candidate; break; }
   }
-  if (!state) {
-    state = createBoardFromDeck(shuffleDeck(deck, rng), {
-      width: level.cols, height: level.rows,
-    });
+  // 原始牌堆按牌型排列，连续随机失败时也能保证首步直消。
+  if (!state) state = createBoardFromDeck(deck, size);
+  if (daily) {
+    // 每日题和桌面版共用 8×17 的发牌顺序，横屏时转置显示。
+    if (BOARD_COLS > BOARD_ROWS) {
+      const grid = state.grid[0].map((_, col) => state.grid.map(row => row[col]));
+      state = {grid, width: 17, height: 8};
+    }
+    setBoardLayout(state.width, state.height);
+    recalcTileSizeOnly(state.width, state.height);
   }
   return state;
+}
+
+function configureMode(mode, levelId, dailyDate) {
+  currentLevel = getLevel(levelId);
+  currentMode = {...getMode(currentLevel ? 'classic' : mode)};
+  modeId = currentMode.id;
+  if (currentLevel) {
+    const { moveBudget, hintLimit, undoLimit } = currentLevel;
+    Object.assign(currentMode, {moveBudget, hintLimit, undoLimit, scoring: true, isLevel: true});
+    modeId = 'level';
+  } else if (modeId === 'daily') {
+    currentMode.dailyDate = dailyDate || dateSeed();
+  }
 }
 
 async function initNewGame(options = {}) {
@@ -541,34 +554,13 @@ async function initNewGame(options = {}) {
   undoStack = [];
   moveCount = 0;
   hintCount = 0;
-  pairsThisGame = 0;
-  maxComboThisGame = 0;
   resetCombo();
   pendingClick = null; // 新一局清空待执行点击
 
-  // 模式/计分/道具状态
-  modeId = getMode(options.mode).id;
-  currentMode = MODES[modeId];
-  // 关卡模式：加载关卡并覆盖限额
-  currentLevel = options.level ? getLevel(options.level) : null;
-  if (currentLevel) {
-    currentMode = {
-      ...currentMode,
-      moveBudget: currentLevel.moveBudget,
-      hintLimit: currentLevel.hintLimit,
-      undoLimit: currentLevel.undoLimit,
-      scoring: true,
-      isLevel: true,
-    };
-    modeId = 'level';
-  }
+  configureMode(options.mode, options.level);
   scoreAcc = createScore();
-  chainIndex = 0;
-  maxChainThisGame = 0;
   lastScoreGain = 0;
   pendingHammer = false;
-  hammerPairCache = null;
-  timedOut = false;
   undoUsedThisGame = 0;
   itemStock = loadItems();
   _lastResultInfo = null; // 新局清空上一局结算结果（存卡片数据源）
@@ -591,42 +583,13 @@ async function initNewGame(options = {}) {
 
   SoundController.playNewGame();
 
-  let state = null;
-
-  if (currentLevel) {
-    state = _buildLevelState(currentLevel);
-  } else {
-    const deck = generateDeck();
-
-    // 解析模式随机源：经典/限时/步数用 Math.random，每日用日期种子（可复现）
-    const { rng, dailyDate } = resolveRng(currentMode);
-    currentMode.dailyDate = dailyDate; // 记录本局每日日期（用于展示/存档）
-
-    // 开局流程：洗牌 → 确保满棋盘有直接可消除配对（供用户手动操作）
-    for (let attempt = 0; attempt <= MAX_SHUFFLE_RETRIES; attempt++) {
-      const shuffled = shuffleDeck(deck, rng);
-      const candidate = createBoardFromDeck(shuffled);
-
-      // 满棋盘无法滑动，只需确认有直接配对即可开始游戏
-      if (hasAnyPair(candidate)) {
-        state = candidate;
-        break;
-      }
-    }
-
-    // 极罕见：所有尝试均无直接配对，取最后一次洗牌结果
-    if (!state) {
-      state = createBoardFromDeck(shuffleDeck(deck, rng));
-    }
-  }
-
-  boardState = state;
-
+  boardState = dealBoard(currentLevel);
   renderBoard(boardState, getBoardEl());
   updateUI();
 
   // 先预加载本局用到的牌图（弱网下发牌动画不再跑在图片前面），再发牌
   await preloadTileImages(boardState);
+  if (gameGeneration !== myGeneration) return;
 
   // 发牌动画：背面朝上，从底行到顶行逐行翻起
   await runDealAnimation(getBoardEl(), boardState.height);
@@ -658,6 +621,10 @@ async function startTeachingLevel() {
   clearHintAnimation(getBoardEl());
 
   isTeachingMode = true;
+  configureMode('classic');
+  scoreAcc = createScore();
+  pendingHammer = false;
+  _lastResultInfo = null;
   teachingStepIndex = 0;
   teachingCompleted = false;
   setTeachingChrome(true);
@@ -720,95 +687,44 @@ async function handleDragEnd({ group, direction, delta }) {
   const proposedState = applySlide(boardState, group, direction, delta);
   // 只连锁消除移动后"新产生"的配对，不自动消除存量配对
   const waves = resolveNewPairChain(boardState, proposedState);
-  let hasMatch = waves.length > 0;
-  let wavesToRun = waves;
-  let matchedTeachingDrag = false;
-  if (hasMatch && isTeachingMode && !teachingCompleted) {
-    const expectedPair = getExpectedTeachingDragPair(group, direction, delta, waves);
-    matchedTeachingDrag = expectedPair !== null;
-    if (expectedPair) {
-      wavesToRun = [waveForSinglePair(proposedState, expectedPair)];
-    }
-  }
-
-  // 拖拽操作会覆盖动画期间缓存的待执行点击（拖拽优先级更高）
+  const expectedPair = getExpectedTeachingDragPair(group, direction, delta, waves);
+  const selected = expectedPair ? [waveForSinglePair(proposedState, expectedPair)] : waves;
   pendingClick = null;
-
   gameState = GAME_STATE.ANIMATING;
-
   try {
-    if (hasMatch) {
-      pushUndo(boardState);
-      moveCount++;
-      const combo = registerCombo(countEliminatedPairs(wavesToRun));
-      pairsThisGame += countEliminatedPairs(wavesToRun);
-      maxComboThisGame = Math.max(maxComboThisGame, combo.count);
-      // 计分：逐波上报（连锁波数递增），并记录本局最长连锁
-      if (scoreAcc) {
-        let waveIdx = 1;
-        for (const wave of wavesToRun) {
-          const res = addWave(scoreAcc, {
-            pairs: wave.eliminated.length,
-            chainIndex: waveIdx,
-            comboCount: combo.count,
-          });
-          scoreAcc = res;
-          chainIndex = waveIdx;
-          waveIdx++;
-        }
-        maxChainThisGame = Math.max(maxChainThisGame, chainIndex);
-        if (chainIndex >= 5) {
-          _triggerAchievements({ event: 'chain', maxChain: chainIndex });
-        }
-      }
+    if (selected.length) {
+      cancelHammer();
+      const combo = commitMove(selected);
       SoundController.playSlideSuccess();
       await animateSlide(group, direction, delta);
-
-      if (gameGeneration !== myGeneration) return; // 新游戏已启动，放弃
-      boardState = proposedState;
-
-      await runEliminationSequence(wavesToRun, (stateAfter) => {
-        if (gameGeneration === myGeneration) {
-          boardState = stateAfter;
-        }
-      }, combo);
+      if (gameGeneration !== myGeneration) return;
+      await runEliminationSequence(selected, () => gameGeneration === myGeneration, combo);
     } else {
       SoundController.playInvalidMove();
       await animateRevert(group);
     }
   } finally {
-    // 无论是否异常，都解锁游戏状态
     if (gameGeneration === myGeneration) {
       gameState = GAME_STATE.IDLE;
       updateUI();
-      if (isTeachingMode && !teachingCompleted && !hasMatch) {
-        showTeachingTargetHint();
-      }
+      if (!selected.length && isTeachingMode && !teachingCompleted) showTeachingTargetHint();
     }
   }
-
-  if (gameGeneration !== myGeneration) return;
-
-  if (hasMatch) {
-    persistSave();
-    if (advanceTeachingAfterAction('drag', matchedTeachingDrag)) {
-      return;
-    }
-    if (checkVictory(boardState)) {
-      showVictory();
-      return;
-    }
-    if (hasMoveBudget(currentMode) && moveCount >= currentMode.moveBudget) {
-      finishMoveLimit();
-      return;
-    }
-    if (refreshTeachingAfterFreeAction()) {
-      return;
-    }
-    if (isDeadlock(boardState)) {
-      showDeadlock();
-    }
+  if (gameGeneration === myGeneration && selected.length) {
+    return afterMove('drag', !!expectedPair);
   }
+}
+
+// 先判定本步是否已结算，避免动画期间排队的一击越过步数上限。
+function afterMove(action, matchedStep) {
+  const pending = pendingClick;
+  pendingClick = null;
+  if (advanceTeachingAfterAction(action, matchedStep)) return;
+  if (checkVictory(boardState)) return showVictory();
+  if (getMoveRemaining() === 0) return finishMoveLimit();
+  if (refreshTeachingAfterFreeAction()) return;
+  if (isDeadlock(boardState)) return showDeadlock();
+  if (pending) return handleTileClick(pending);
 }
 
 // 处理点击消除（用户点击有配对的牌时调用）
@@ -816,10 +732,11 @@ async function handleTileClick({ row, col }) {
   // 动画期间：缓存这一击，动画结束后立即补执行（"跟手"，不吞操作）。
   // 只保留最后一击；若此前已有排队点击则被覆盖（后按优先）。
   if (gameState !== GAME_STATE.IDLE) {
-    pendingClick = { row, col };
+    if (gameState === GAME_STATE.ANIMATING) pendingClick = { row, col };
     return;
   }
 
+  if (!boardState?.grid[row]?.[col]) return;
   const myGeneration = gameGeneration;
 
   clearHintAnimation(getBoardEl());
@@ -836,165 +753,104 @@ async function handleTileClick({ row, col }) {
     return;
   }
 
-  // 锤子待选态：点击可消除对即触发锤子消除（复用连锁算子）
-  if (pendingHammer) {
-    await applyHammerElimination(pair);
-    return;
-  }
-
-  const matchedTeachingClick = isTeachingMode && !teachingCompleted
-    ? isExpectedTeachingClick(pair)
-    : false;
-
-  SoundController.playTileClick();
-  pushUndo(boardState);
-  moveCount++;
-
-  const { a, b } = pair;
-  const stateAfterFirst = eliminateTiles(boardState, [
-    { row: a.row, col: a.col },
-    { row: b.row, col: b.col },
-  ]);
-
-  // 点击只消除用户选中的那一对，不触发自动连锁（用户手动找下一对）
-  const allWaves = [{ eliminated: [{ a, b }], stateAfter: stateAfterFirst }];
-  const combo = registerCombo(countEliminatedPairs(allWaves));
-  // 计分：点击消除作为独立一波（chainIndex=1）
-  if (scoreAcc) {
-    scoreAcc = addWave(scoreAcc, {
-      pairs: 1,
-      chainIndex: 1,
-      comboCount: combo.count,
-    });
-    chainIndex = 1;
-    maxChainThisGame = Math.max(maxChainThisGame, 1);
-  }
-
+  const hammer = pendingHammer;
+  if (hammer && !consumeItem('hammer')) return;
+  cancelHammer();
+  const matchedStep = isExpectedTeachingClick(pair);
+  const first = waveForSinglePair(boardState, pair);
+  const waves = hammer ? [first, ...resolveChainElimination(first.stateAfter)] : [first];
+  const combo = commitMove(waves);
+  if (hammer) SoundController.playSlideSuccess();
+  else SoundController.playTileClick();
   gameState = GAME_STATE.ANIMATING;
-
   try {
-    await runEliminationSequence(allWaves, (stateAfter) => {
-      if (gameGeneration === myGeneration) {
-        boardState = stateAfter;
-      }
-    }, combo);
+    await runEliminationSequence(waves, () => gameGeneration === myGeneration, combo);
   } finally {
     if (gameGeneration === myGeneration) {
       gameState = GAME_STATE.IDLE;
-      // 动画期间若有新点击被缓存，先补执行它，避免先清 UI 造成闪烁。
-      // 补执行走的是"动画结束后的连续点击"，手感更跟手。
-      const pending = pendingClick;
-      pendingClick = null;
-      if (pending) {
-        handleTileClick(pending);
-        return;
-      }
       updateUI();
     }
   }
-
-  if (gameGeneration !== myGeneration) return;
-
-  persistSave();
-
-  if (advanceTeachingAfterAction('click', matchedTeachingClick)) {
-    return;
-  }
-
-  if (checkVictory(boardState)) {
-    showVictory();
-    return;
-  }
-
-  if (hasMoveBudget(currentMode) && moveCount >= currentMode.moveBudget) {
-    finishMoveLimit();
-    return;
-  }
-
-  if (refreshTeachingAfterFreeAction()) {
-    return;
-  }
-
-  if (isDeadlock(boardState)) {
-    showDeadlock();
-  }
+  if (gameGeneration === myGeneration) return afterMove('click', matchedStep);
 }
 
-// 提示功能
-function handleHint() {
-  if (gameState !== GAME_STATE.IDLE) return;
-  if (!boardState) return;
+// 工具栏按钮只用免费次数。玩家明确选用道具时才允许扣卡。
+function needsCard(id) {
+  const limit = id === 'hint' ? currentMode?.hintLimit : currentMode?.undoLimit;
+  return Number.isFinite(limit) && (id === 'hint' ? hintCount : undoUsedThisGame) >= limit;
+}
 
-  clearHintAnimation(getBoardEl());
-
-  // 模式提示限额（null/Infinity = 不限）
-  const hintLimit = currentMode && currentMode.hintLimit;
-  if (Number.isFinite(hintLimit) && hintCount >= hintLimit) {
-    showToast('提示次数已用完');
-    return;
+function consumeItem(id) {
+  const spent = spendItem(itemStock, id);
+  if (!spent.ok) {
+    showToast(ITEM_META[id].name + '已用完');
+    return false;
   }
+  itemStock = saveItems(spent.stock);
+  updateItemBar();
+  return true;
+}
 
-  hintCount++;
+function allowAid(id, useCard) {
+  if (!needsCard(id)) return true;
+  if (useCard === true) return consumeItem(id);
+  const name = ITEM_META[id].name;
+  showToast('免费' + name + '已用完，可在道具栏使用' + name + '卡');
+  return false;
+}
 
+function handleHint(useCard = false) {
+  if (gameState !== GAME_STATE.IDLE || !boardState) return false;
+  cancelHammer();
   if (isTeachingMode && !teachingCompleted) {
     showTeachingTargetHint();
-    updateUI();
-    return;
+    return true;
   }
-
-  // 优先提示直接可消除的配对（点击即可消除）
-  const directPairs = findAllPairs(boardState);
-  if (directPairs.length > 0) {
-    const { a, b } = directPairs[0];
-    animateHint([a, b]);
-    updateUI();
-    return;
+  const pair = findAllPairs(boardState)[0];
+  const hint = pair ? null : findHint(boardState);
+  if (!pair && !hint) {
+    showDeadlock();
+    return false;
   }
-
-  // 再查找需要移动的步骤。
-  // 能走到这里说明 directPairs 为空，即 hasAnyPair 为 false，
-  // 因此 findHint === null 与 isDeadlock(boardState) 等价。
-  const hint = findHint(boardState);
-  if (hint) {
-    // 传入 hint 本身：动画会标记"按住哪张牌、往哪个方向拖"
-    animateHint(hint.group, hint);
-    updateUI();
+  if (!allowAid('hint', useCard)) return false;
+  clearHintAnimation(getBoardEl());
+  hintCount++;
+  if (pair) {
+    animateHint([pair.a, pair.b]);
+    announce('点击高亮的' + pair.a.tile.label + '消除一对');
   } else {
-    // 死局：弹窗询问用户是否重排
-    showReshuffleConfirm();
+    const text = animateHint(hint.group, hint);
+    announce('从' + hint.start.tile.label + '开始，' + text);
   }
+  updateUI();
+  persistSave();
+  return true;
 }
 
-// 撤销：增量 diff 渲染，不做全量重建（避免闪烁、丢缓存）
-function handleUndo() {
-  if (gameState !== GAME_STATE.IDLE) return;
-  if (isTeachingMode) return;
-  if (undoStack.length === 0) return;
-
-  // 模式撤销限额（null/Infinity = 不限）
-  const undoLimit = currentMode && currentMode.undoLimit;
-  if (Number.isFinite(undoLimit) && undoUsedThisGame >= undoLimit) {
-    showToast('撤销次数已用完');
-    return;
+function handleUndo(useCard = false) {
+  if (gameState !== GAME_STATE.IDLE || isTeachingMode || !boardState) return false;
+  cancelHammer();
+  if (!undoStack.length) {
+    showToast('暂无可撤销步骤');
+    return false;
   }
-
+  if (!allowAid('undo', useCard)) return false;
   clearHintAnimation(getBoardEl());
   resetCombo();
-
-  const prevState = boardState;
+  const before = boardState;
   const prev = undoStack.pop();
   boardState = prev.state;
   moveCount = prev.moveCount;
-  hintCount = prev.hintCount;
+  scoreAcc = prev.scoreAcc;
+  lastScoreGain = 0;
   undoUsedThisGame++;
-
-  diffRenderBoard(prevState, boardState, getBoardEl());
+  diffRenderBoard(before, boardState, getBoardEl());
   updateUI();
   persistSave();
+  if (isDeadlock(boardState)) showDeadlock();
+  return true;
 }
 
-// ── 道具系统 ──────────────────────────────────────────────────────────
-// showToast 通用提示（复用 flashElement 的定时隐藏逻辑）
 function showToast(msg) {
   const el = document.getElementById('toast-msg');
   if (!el) return;
@@ -1002,133 +858,45 @@ function showToast(msg) {
   flashElement(el, 2200);
 }
 
-// 用道具：成功返回 true，失败返回 false 并提示原因。
-// 洗牌/撤销/提示 复用现有能力；锤子进入"待选牌"状态。
-function useItem(itemId) {
-  if (gameState !== GAME_STATE.IDLE) return false;
-  if (!boardState) return false;
-  if (!itemStock) itemStock = loadItems();
-
-  // 库存校验
-  if (getCount(itemStock, itemId) <= 0) {
-    showToast('该道具已用完');
+function useItem(id) {
+  if (gameState !== GAME_STATE.IDLE || !boardState || isTeachingMode) return false;
+  if (id === 'hint') return handleHint(true);
+  if (id === 'undo') return handleUndo(true);
+  if (id === 'reshuffle') return reshuffle();
+  if (id !== 'hammer') return false;
+  if (pendingHammer) {
+    cancelHammer();
+    showToast('已取消锤子');
+    return true;
+  }
+  if (!getCount(itemStock, id) || !hasAnyPair(boardState)) {
+    showToast(!getCount(itemStock, id) ? '锤子已用完' : '请先移动牌');
     return false;
   }
-
-  const spent = spendItem(itemStock, itemId);
-  if (!spent.ok) return false;
-  itemStock = spent.stock;
-  saveItems(itemStock);
-
-  switch (itemId) {
-    case 'reshuffle':
-      pushUndo(boardState);
-      resetCombo();
-      boardState = reshuffleRemainingTiles(boardState);
-      renderBoard(boardState, getBoardEl());
-      SoundController.playReshuffle();
-      showToast('已重新洗牌');
-      break;
-    case 'undo':
-      if (undoStack.length > 0) {
-        const prev = undoStack.pop();
-        boardState = prev.state;
-        moveCount = prev.moveCount;
-        hintCount = prev.hintCount;
-        undoUsedThisGame++;
-        diffRenderBoard(boardState, prev.state, getBoardEl());
-      } else {
-        // 撤销栈为空：退到开局（直接重开本局，消耗一个撤销道具）
-        showToast('无步骤可撤销，已重置本局');
-        initNewGame({ mode: modeId });
-      }
-      break;
-    case 'hint':
-      handleHint();
-      break;
-    case 'hammer':
-      pendingHammer = true;
-      hammerPairCache = null;
-      showToast('点击任意可消除的一对牌');
-      break;
-    default:
-      return false;
-  }
-  persistSave();
-  updateUI();
+  clearHintAnimation(getBoardEl());
+  pendingHammer = true;
+  updateItemBar();
+  showToast('点击可消除的一对牌，或再点锤子取消');
   return true;
 }
 
-// 取消锤子待选态
 function cancelHammer() {
+  if (!pendingHammer) return;
   pendingHammer = false;
-  hammerPairCache = null;
+  updateItemBar();
 }
 
-// 触发锤子消除：传入用户点击选中的某一对，消除后自动连锁。
-// 返回新 state（经 runEliminationSequence 异步回调更新 boardState）。
-async function applyHammerElimination(pair) {
-  const myGeneration = gameGeneration;
-  pendingHammer = false;
-  hammerPairCache = null;
-
-  pushUndo(boardState);
-  moveCount++;
-
-  const { a, b } = pair;
-  const stateAfterFirst = eliminateTiles(boardState, [
-    { row: a.row, col: a.col },
-    { row: b.row, col: b.col },
-  ]);
-  // 锤子复用连锁算子：消除一对后自动跑剩余新配对连锁
-  const waves = resolveChainElimination(stateAfterFirst);
-  const allWaves = [{ eliminated: [{ a, b }], stateAfter: stateAfterFirst }, ...waves];
-
-  const totalPairs = allWaves.reduce((n, w) => n + w.eliminated.length, 0);
-  pairsThisGame += totalPairs;
-  const combo = registerCombo(totalPairs);
-  maxComboThisGame = Math.max(maxComboThisGame, combo.count);
-  // 计分：逐波上报
-  if (scoreAcc) {
-    let wi = 1;
-    for (const w of allWaves) {
-      scoreAcc = addWave(scoreAcc, {
-        pairs: w.eliminated.length, chainIndex: wi, comboCount: combo.count,
-      });
-      chainIndex = wi;
-      wi++;
+function updateItemBar() {
+  if (!itemStock) return;
+  for (const button of document.querySelectorAll('#item-bar [data-item]')) {
+    const id = button.dataset.item;
+    const count = getCount(itemStock, id);
+    button.querySelector('.item-btn__count').textContent = String(count);
+    button.disabled = isTeachingMode;
+    if (id === 'hammer') {
+      button.setAttribute('aria-pressed', String(pendingHammer));
+      button.title = pendingHammer ? '取消锤子' : '锤子';
     }
-    maxChainThisGame = Math.max(maxChainThisGame, chainIndex);
-    if (chainIndex >= 5) {
-      _triggerAchievements({ event: 'chain', maxChain: chainIndex });
-    }
-  }
-
-  gameState = GAME_STATE.ANIMATING;
-  SoundController.playSlideSuccess();
-  try {
-    await runEliminationSequence(allWaves, (stateAfter) => {
-      if (gameGeneration === myGeneration) boardState = stateAfter;
-    }, combo);
-  } finally {
-    if (gameGeneration === myGeneration) {
-      gameState = GAME_STATE.IDLE;
-      updateUI();
-    }
-  }
-  if (gameGeneration !== myGeneration) return;
-
-  persistSave();
-  if (checkVictory(boardState)) {
-    showVictory();
-    return;
-  }
-  if (hasMoveBudget(currentMode) && moveCount >= currentMode.moveBudget) {
-    finishMoveLimit();
-    return;
-  }
-  if (isDeadlock(boardState)) {
-    showDeadlock();
   }
 }
 
@@ -1164,13 +932,50 @@ function exitTeachingLevel() {
 // 教学模式与胜利状态不存档。
 
 const SAVE_KEY = 'mahjong-save-v2';
+const LEGACY_SAVE_KEY = 'mahjong-save-v1';
 const BEST_KEY = 'mahjong-best-v1';
 
+// 旧版仍能读取顶层棋盘。历史只存实例号和牌型，避免每步重复写入图片路径。
+function packTurn({state, moveCount, scoreAcc}) {
+  const cells = state.grid.flat().map(t => t ? t.instanceId * TILE_TYPES.length + t.tileTypeId : null);
+  return {cells, moveCount, scoreAcc};
+}
+
+function counter(n) {
+  return Number.isSafeInteger(n) && n >= 0;
+}
+
+function validScore(score) {
+  return score && Object.keys(createScore()).every(key => counter(score[key]));
+}
+
+function unpackHistory({history, width, height}) {
+  if (!Array.isArray(history) || history.length > MAX_UNDO_STEPS) return [];
+  const turns = [];
+  for (const turn of history) {
+    if (!turn || !counter(turn.moveCount) || !validScore(turn.scoreAcc) ||
+        !Array.isArray(turn.cells) || turn.cells.length !== width * height) return [];
+    const ids = new Set();
+    const deck = [];
+    for (const code of turn.cells) {
+      if (code === null) { deck.push(null); continue; }
+      if (!counter(code)) return [];
+      const instanceId = Math.floor(code / TILE_TYPES.length);
+      if (ids.has(instanceId)) return [];
+      ids.add(instanceId);
+      const tileTypeId = code % TILE_TYPES.length;
+      const {id, ...face} = TILE_TYPES[tileTypeId];
+      deck.push({...face, tileTypeId, instanceId});
+    }
+    if (!ids.size) return [];
+    const state = createBoardFromDeck(deck, {width, height});
+    turns.push({state, moveCount: turn.moveCount, scoreAcc: turn.scoreAcc});
+  }
+  return turns;
+}
+
 function buildSnapshot() {
-  // 倒计时模式下 elapsed 用"已消耗秒"，正计时用 getElapsedSeconds
-  const elapsed = hasTimeBudget(currentMode)
-    ? Math.max(0, currentMode.timeBudget - getRemainingSeconds())
-    : getElapsedSeconds();
+  const elapsed = elapsedSeconds();
   return {
     version: 2,
     width: boardState.width,
@@ -1183,35 +988,54 @@ function buildSnapshot() {
     levelId: currentLevel ? currentLevel.id : null,
     scoreAcc,
     undoUsedThisGame,
-    maxChainThisGame,
+    maxChainThisGame: scoreAcc.maxChain,
+    history: undoStack.map(packTurn),
+    comboCount,
+    lastComboAt,
+    dailyDate: currentMode.dailyDate,
     savedAt: Date.now(),
   };
 }
 
 function persistSave() {
   if (!boardState || isTeachingMode) return;
-  if (gameState === GAME_STATE.VICTORY) return;
+  if (gameState === GAME_STATE.VICTORY || checkVictory(boardState) || getMoveRemaining() === 0) return;
   try {
     localStorage.setItem(SAVE_KEY, JSON.stringify(buildSnapshot()));
+    localStorage.removeItem(LEGACY_SAVE_KEY);
   } catch (e) { /* 隐私模式或存储不可用 */ }
 }
 
 function clearSave() {
   try {
     localStorage.removeItem(SAVE_KEY);
+    localStorage.removeItem(LEGACY_SAVE_KEY);
   } catch (e) { /* ignore */ }
 }
 
 function loadSaveSnapshot() {
   try {
-    const raw = localStorage.getItem(SAVE_KEY);
+    const raw = localStorage.getItem(SAVE_KEY) ?? localStorage.getItem(LEGACY_SAVE_KEY);
     if (!raw) return null;
     const snap = JSON.parse(raw);
     if (!snap) return null;
     if (snap.version !== 2 && snap.version !== 1) return null;
-    if (!Number.isInteger(snap.width) || !Number.isInteger(snap.height)) return null;
+    if (!counter(snap.width) || !counter(snap.height) || !snap.width || !snap.height) return null;
+    if (snap.width * snap.height > 170) return null;
+    if (![snap.moveCount, snap.hintCount, snap.elapsed, snap.undoUsedThisGame].every(n => n == null || counter(n))) return null;
+    if (snap.levelId != null && !getLevel(snap.levelId)) return null;
     if (!Array.isArray(snap.grid) || snap.grid.length !== snap.height) return null;
-    return snap;
+    const ids = new Set();
+    for (const row of snap.grid) {
+      if (!Array.isArray(row) || row.length !== snap.width) return null;
+      for (const tile of row) {
+        if (tile === null) continue;
+        if (!counter(tile.instanceId) || ids.has(tile.instanceId) ||
+            !counter(tile.tileTypeId) || !TILE_TYPES[tile.tileTypeId]) return null;
+        ids.add(tile.instanceId);
+      }
+    }
+    return ids.size ? snap : null;
   } catch (e) {
     return null;
   }
@@ -1220,53 +1044,32 @@ function loadSaveSnapshot() {
 // 从存档快照恢复棋盘与计数（不含计时器 —— 由调用方 startTimerFromElapsed 接管）
 function restoreFromSnapshot(snap) {
   gameGeneration++; // 使仍在飞行中的旧 async 任务全部失效
+  resetTimer();
   leaveTeachingMode();
   closeAllOverlays();
 
   setBoardLayout(snap.width, snap.height);
   recalcTileSizeOnly(snap.width, snap.height);
 
-  // 恢复模式与计分（v1 存档缺省 classic / 空计分）
-  const savedMode = getMode(snap.modeId);
-  modeId = savedMode.id;
-  currentMode = MODES[modeId];
-  // 关卡模式：恢复关卡并应用限额
-  currentLevel = snap.levelId ? getLevel(snap.levelId) : null;
-  if (currentLevel) {
-    currentMode = {
-      ...currentMode,
-      moveBudget: currentLevel.moveBudget,
-      hintLimit: currentLevel.hintLimit,
-      undoLimit: currentLevel.undoLimit,
-      scoring: true,
-      isLevel: true,
-    };
-    modeId = 'level';
-  }
-  scoreAcc = (snap.scoreAcc && typeof snap.scoreAcc === 'object')
-    ? {
-        total: snap.scoreAcc.total || 0,
-        pairs: snap.scoreAcc.pairs || 0,
-        maxChain: snap.scoreAcc.maxChain || 0,
-        maxCombo: snap.scoreAcc.maxCombo || 0,
-        waves: snap.scoreAcc.waves || 0,
-        comboBonus: snap.scoreAcc.comboBonus || 0,
-      }
-    : createScore();
-  chainIndex = 0;
-  maxChainThisGame = snap.maxChainThisGame || 0;
+  configureMode(snap.modeId, snap.levelId, snap.dailyDate ||
+    (Number.isFinite(snap.savedAt) ? dateSeed(new Date(snap.savedAt)) : null));
+  scoreAcc = validScore(snap.scoreAcc) ? snap.scoreAcc : createScore();
+  lastScoreGain = 0;
   undoUsedThisGame = snap.undoUsedThisGame || 0;
   pendingHammer = false;
-  hammerPairCache = null;
-  timedOut = false;
   _lastResultInfo = null; // 恢复存档进入对局中，清空可能的结算残留
   itemStock = loadItems();
 
   boardState = { grid: snap.grid, width: snap.width, height: snap.height };
   moveCount = snap.moveCount || 0;
   hintCount = snap.hintCount || 0;
-  undoStack = []; // 撤销栈不入档，恢复后从当前局面重新开始
+  undoStack = unpackHistory(snap);
   resetCombo();
+  if (counter(snap.comboCount) && snap.comboCount <= scoreAcc.pairs &&
+      counter(snap.lastComboAt) && snap.lastComboAt <= snap.elapsed) {
+    comboCount = snap.comboCount;
+    lastComboAt = snap.lastComboAt;
+  }
   pendingClick = null; // 恢复局面后清空待执行点击
   gameState = GAME_STATE.IDLE;
 
@@ -1295,7 +1098,7 @@ function pushUndo(state) {
   undoStack.push({
     state: cloneState(state),
     moveCount,
-    hintCount,
+    scoreAcc,
   });
   if (undoStack.length > MAX_UNDO_STEPS) {
     undoStack.shift();
@@ -1304,6 +1107,11 @@ function pushUndo(state) {
 
 // UI 状态更新
 function updateUI() {
+  updateItemBar();
+  for (const id of ['hint', 'undo']) {
+    const button = document.getElementById('btn-' + id);
+    if (button) button.textContent = ITEM_META[id].name + (needsCard(id) ? '卡' : '');
+  }
   const undoBtn = document.getElementById('btn-undo');
   if (undoBtn) {
     undoBtn.disabled = isTeachingMode || undoStack.length === 0;
@@ -1339,7 +1147,7 @@ function updateUI() {
   // 模式按钮文案
   const modeBtn = document.getElementById('btn-mode');
   if (modeBtn && currentMode) {
-    modeBtn.textContent = currentMode.name;
+    modeBtn.textContent = currentLevel ? '第 ' + currentLevel.id + ' 关' : currentMode.name;
   }
 }
 
@@ -1369,7 +1177,7 @@ function stopGameTimer() {
 }
 
 // 计算本局计分结算（供胜利/超时/步数上限统一调用）
-function computeSettlement() {
+function computeSettlement(won = true) {
   if (!scoreAcc || !currentMode || !currentMode.scoring) {
     return null;
   }
@@ -1385,9 +1193,9 @@ function computeSettlement() {
     : null;
   return settleScore({
     acc: scoreAcc,
-    moveRemaining,
-    secondRemaining,
-    starThresholds: thresholds,
+    moveRemaining: won ? moveRemaining : null,
+    secondRemaining: won ? secondRemaining : null,
+    starThresholds: won ? thresholds : null,
   });
 }
 
@@ -1400,7 +1208,13 @@ function idealScoreForLevel() {
 
 // 结算展示辅助：填充胜利界面的分数与星级行
 function renderSettlementIntoVictory(settlement, mode) {
-  if (!settlement || !mode) return;
+  if (!settlement || !mode) {
+    for (const id of ['victory-score-display', 'victory-stars-display']) {
+      const el = document.getElementById(id);
+      if (el) el.textContent = '';
+    }
+    return;
+  }
   const scoreEl = document.getElementById('victory-score-display');
   if (scoreEl) {
     const bonus = settlement.breakdown.steps + settlement.breakdown.time;
@@ -1414,72 +1228,65 @@ function renderSettlementIntoVictory(settlement, mode) {
   }
 }
 
-// 限时模式超时结算（未通关，按当前得分结算并展示失败信息）
-function finishTimedOut() {
-  if (timedOut) return;
-  timedOut = true;
-  const elapsed = currentMode.timeBudget; // 已用完整个预算
-  const remaining = stopCountdown();
-  _lastCountdownRemaining = 0; // 超时剩余 0 秒（无时间奖励）
-  recordGameResult({
-    won: false, elapsed, moves: moveCount,
-    pairs: pairsThisGame, maxCombo: maxComboThisGame, hints: hintCount,
-  });
-  const settlement = computeSettlement();
-  if (settlement) {
-    recordScore({ mode: modeId, total: settlement.total, stars: settlement.stars, elapsed, moves: moveCount });
-  }
-  _triggerAchievements({ event: 'victory', won: false, mode: modeId, isLevel: !!currentLevel,
-    stars: 0, moves: moveCount, hints: hintCount, undoUsed: undoUsedThisGame,
-    isDaily: modeId === 'daily' });
+// 结束后使旧动画回调失效，胜利与失败都只结算一次。
+function finishRound(won, title, subtitle) {
+  if (!boardState || gameState === GAME_STATE.VICTORY) return;
   gameState = GAME_STATE.VICTORY;
-  SoundController.playVictory();
+  gameGeneration++;
+  pendingClick = null;
+  cancelHammer();
+  clearHintAnimation(getBoardEl());
+  const elapsed = stopGameTimer();
+  if (isTeachingMode) {
+    showResultScreen({title: '教学完成', subtitle: '已清空教学棋盘', elapsed, settlement: null, mode: currentMode});
+    return;
+  }
+  const settlement = computeSettlement(won);
+  const result = {
+    won, elapsed, moves: moveCount, hints: hintCount, score: settlement?.total ?? null,
+    stars: settlement?.stars ?? 0, pairs: scoreAcc.pairs, maxCombo: scoreAcc.maxCombo,
+  };
   clearSave();
+  _recordResultInfo(result);
+  recordGameResult(result);
+  _triggerAchievements({event: 'chain', maxChain: scoreAcc.maxChain});
   showResultScreen({
-    title: '时间到',
-    subtitle: '未能在限时内清盘',
-    elapsed, remaining,
+    title, subtitle, elapsed, remaining: !won && hasTimeBudget(currentMode) ? 0 : null,
     settlement, mode: currentMode,
   });
-  _recordResultInfo({
-    elapsed, moves: moveCount, hints: hintCount,
-    score: settlement ? settlement.total : null,
-    stars: settlement ? settlement.stars : 0,
-    won: false,
+  announce(title + '，' + subtitle);
+  if (!won) return;
+
+  SoundController.playVictory();
+  const best = recordBest(elapsed, moveCount);
+  if (settlement) {
+    const mode = currentLevel ? 'level-' + currentLevel.id : modeId;
+    recordScore({...result, mode, total: settlement.total});
+    if (currentLevel && settlement.stars > 0) {
+      saveProgress(recordLevelResult(loadProgress(), currentLevel.id, settlement.stars));
+    }
+  }
+  _triggerAchievements({
+    event: 'victory', ...result, mode: modeId, isLevel: !!currentLevel,
+    undoUsed: undoUsedThisGame, isDaily: modeId === 'daily', dailyDate: currentMode.dailyDate,
   });
-  announce('时间到，未能在限时内清盘');
+  confetti();
+  const bestEl = document.getElementById('victory-best-display');
+  if (bestEl && best) {
+    bestEl.textContent = '最佳 ' + formatTime(best.bestTime) + ' · 最少 ' + best.bestMoves + ' 步 · 第 ' + best.games + ' 局';
+  }
 }
 
-// 步数模式达上限结算（未通关）
+function finishTimedOut() {
+  if (hasTimeBudget(currentMode)) finishRound(false, '时间到', '未能在限时内清盘');
+}
+
 function finishMoveLimit() {
-  const elapsed = stopGameTimer();
-  recordGameResult({
-    won: false, elapsed, moves: moveCount,
-    pairs: pairsThisGame, maxCombo: maxComboThisGame, hints: hintCount,
-  });
-  const settlement = computeSettlement();
-  if (settlement) {
-    recordScore({ mode: modeId, total: settlement.total, stars: settlement.stars, elapsed, moves: moveCount });
-  }
-  _triggerAchievements({ event: 'victory', won: false, mode: modeId, isLevel: !!currentLevel,
-    stars: 0, moves: moveCount, hints: hintCount, undoUsed: undoUsedThisGame,
-    isDaily: modeId === 'daily' });
-  gameState = GAME_STATE.VICTORY;
-  SoundController.playVictory();
-  clearSave();
-  showResultScreen({
-    title: '步数用尽',
-    subtitle: `已达 ${currentMode.moveBudget} 步上限`,
-    elapsed, remaining: null,
-    settlement, mode: currentMode,
-  });
-  _recordResultInfo({
-    elapsed, moves: moveCount, hints: hintCount,
-    score: settlement ? settlement.total : null,
-    stars: settlement ? settlement.stars : 0,
-    won: false,
-  });
-  announce(`步数用尽，已达 ${currentMode.moveBudget} 步上限`);
+  finishRound(false, '步数用尽', '已达 ' + currentMode.moveBudget + ' 步上限');
+}
+
+function showVictory() {
+  finishRound(true, '恭喜通关！', '所有麻将已全部消除');
 }
 
 // 通用结算界面（胜利/超时/步数上限共用）
@@ -1500,58 +1307,10 @@ function showResultScreen({ title, subtitle, elapsed, remaining, settlement, mod
   if (hintEl) hintEl.textContent = `使用提示：${hintCount} 次`;
   const bestEl = document.getElementById('victory-best-display');
   if (bestEl) bestEl.textContent = '';
+  const next = document.getElementById('btn-next-level');
+  if (next) next.classList.toggle('hidden', !(_lastResultInfo?.won && settlement?.stars && currentLevel && currentLevel.id < LEVEL_COUNT));
   renderSettlementIntoVictory(settlement, mode);
   screen.classList.remove('hidden');
-}
-
-// 胜利界面
-function showVictory() {
-  gameState = GAME_STATE.VICTORY;
-  announce('恭喜通关，所有麻将已全部消除！');
-  SoundController.playVictory();
-  const elapsed = stopGameTimer();
-  const best = recordBest(elapsed, moveCount);
-  clearSave(); // 通关即清档
-  // 跨局统计上报（胜利局，累计消除/连击/用时/步数）
-  recordGameResult({
-    won: true,
-    elapsed,
-    moves: moveCount,
-    pairs: pairsThisGame,
-    maxCombo: maxComboThisGame,
-    hints: hintCount,
-  });
-  // 计分结算（计分模式）
-  const settlement = computeSettlement();
-  if (settlement) {
-    recordScore({ mode: modeId, total: settlement.total, stars: settlement.stars, elapsed, moves: moveCount });
-  }
-  // 关卡：记录通关星级并解锁下一关
-  if (currentLevel && settlement) {
-    const prog = loadProgress();
-    saveProgress(recordLevelResult(prog, currentLevel.id, settlement.stars));
-  }
-  // 成就触发（胜利/连锁/累计消除）
-  _triggerAchievements({ event: 'victory', won: true, mode: modeId, isLevel: !!currentLevel,
-    stars: settlement ? settlement.stars : 0, moves: moveCount, hints: hintCount,
-    undoUsed: undoUsedThisGame, isDaily: modeId === 'daily' });
-  confetti(); // 通关彩带（Canvas 层，reduced-motion 自动禁用）
-  showResultScreen({
-    title: '恭喜通关！',
-    subtitle: '所有麻将已全部消除',
-    elapsed, remaining: null,
-    settlement, mode: currentMode,
-  });
-  _recordResultInfo({
-    elapsed, moves: moveCount, hints: hintCount,
-    score: settlement ? settlement.total : null,
-    stars: settlement ? settlement.stars : 0,
-    won: true,
-  });
-  const bestEl = document.getElementById('victory-best-display');
-  if (bestEl && best) {
-    bestEl.textContent = `最佳：${formatTime(best.bestTime)} · 最少 ${best.bestMoves} 步 · 第 ${best.games} 局`;
-  }
 }
 
 // 成就触发统一入口：合并跨局统计 + 本局快照，判定并 toast 通知
@@ -1578,7 +1337,7 @@ function _triggerAchievements(ctx) {
 // 是否已全部 12 关通关（每关都记录过星级）
 function _allLevelsDone(progress) {
   if (!progress || !progress.stars) return false;
-  for (let i = 1; i <= 12; i++) {
+  for (let i = 1; i <= LEVEL_COUNT; i++) {
     if (!(progress.stars[i])) return false;
   }
   return true;
@@ -1607,8 +1366,8 @@ function flashElement(el, durationMs) {
 
 // 死局提示
 function showDeadlock() {
-  announce('当前无可消除步骤，请使用提示或撤销');
-  flashElement(document.getElementById('deadlock-msg'), 3000);
+  announce('当前无可消除步骤，可免费洗牌');
+  showReshuffleConfirm();
 }
 
 // 重排提示
@@ -1616,32 +1375,78 @@ function showReshuffle() {
   flashElement(document.getElementById('reshuffle-msg'), 3000);
 }
 
-// 重排确认弹窗
-function showReshuffleConfirm() {
+// 免费重排及主动消耗卡片共用确认框。取消时不改变局面或库存。
+let pendingDecision = null;
+function askDecision(title, detail, label, action) {
   const dialog = document.getElementById('reshuffle-confirm');
   if (!dialog) return;
-  pauseTimer(); // 弹窗时暂停计时
+  pendingDecision = action;
+  const heading = dialog.querySelector('.confirm-title');
+  const description = dialog.querySelector('.confirm-desc');
+  const yes = document.getElementById('btn-reshuffle-ok');
+  if (heading) heading.textContent = title;
+  if (description) description.textContent = detail;
+  if (yes) yes.textContent = label;
+  pauseTimer();
   dialog.classList.remove('hidden');
+}
+
+function requestTool(id) {
+  if (gameState !== GAME_STATE.IDLE || !boardState) return;
+  if (isTeachingMode) {
+    if (id === 'hint') handleHint();
+    return;
+  }
+  if (id === 'hammer') return useItem(id);
+  if (id === 'undo' && !undoStack.length) return handleUndo();
+  if (id !== 'undo' && isDeadlock(boardState)) return showDeadlock();
+  if (id !== 'reshuffle' && !needsCard(id)) return useItem(id);
+  const name = ITEM_META[id].name + '卡';
+  const count = getCount(itemStock, id);
+  if (!count) return showToast(name + '已用完');
+  askDecision('使用' + name, '将消耗 1 张' + name + '，当前剩余 ' + count + ' 张。', '确定使用', () => useItem(id));
+}
+
+function showReshuffleConfirm() {
+  askDecision('当前无可用步骤', '保留剩余牌的位置，免费重新排列牌面。', '免费洗牌', () => reshuffle(true));
 }
 
 function hideReshuffleConfirm() {
   const dialog = document.getElementById('reshuffle-confirm');
   if (dialog) dialog.classList.add('hidden');
-  resumeTimer(); // 关闭弹窗时恢复计时
+  pendingDecision = null;
+  resumeTimer();
+}
+
+function confirmDecision() {
+  const action = pendingDecision;
+  hideReshuffleConfirm();
+  if (action) action();
+}
+
+function reshuffle(freeOnly = false) {
+  if (gameState !== GAME_STATE.IDLE || !boardState || isTeachingMode) return false;
+  const stuck = isDeadlock(boardState);
+  if (!stuck) {
+    if (freeOnly || !consumeItem('reshuffle')) return false;
+    pushUndo(boardState);
+  }
+  cancelHammer();
+  clearHintAnimation(getBoardEl());
+  boardState = reshuffleRemainingTiles(boardState);
+  renderBoard(boardState, getBoardEl());
+  updateUI();
+  SoundController.playReshuffle();
+  if (stuck) showReshuffle();
+  else showToast('已重新洗牌');
+  announce('已重新随机排列剩余牌');
+  persistSave();
+  return true;
 }
 
 function doReshuffle() {
   hideReshuffleConfirm();
-  pushUndo(boardState); // 支持撤销重排
-  resetCombo();
-  const newState = reshuffleRemainingTiles(boardState);
-  boardState = newState;
-  renderBoard(boardState, getBoardEl());
-  updateUI();
-  SoundController.playReshuffle();
-  showReshuffle();
-  announce('已重新随机排列剩余牌');
-  persistSave();
+  return reshuffle(true);
 }
 
 // "继续上一局"弹窗（进入对局前弹出，此时计时器尚未启动）
@@ -1683,7 +1488,7 @@ export {
   showResumeConfirm, hideResumeConfirm,
   // P1 游戏性：模式/计分/道具
   getModeInfo, getScoreInfo, getItems, isHammerPending, getMoveRemaining,
-  useItem, cancelHammer, finishTimedOut,
+  useItem, requestTool, confirmDecision, cancelHammer, finishTimedOut,
   // 结算结果（存卡片/分享用）
   getResultInfo,
   // P2 长线：关卡

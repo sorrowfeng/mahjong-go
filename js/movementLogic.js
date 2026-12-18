@@ -4,7 +4,6 @@ import { DIR, TILE_WIDTH, TILE_HEIGHT, TILE_GAP } from './constants.js';
 // movementLogic.js — 牌组选中、移动验证、碰撞检测
 
 const ALIGN_SNAP_RATIO = 0.28;
-const ALIGN_SNAP_MIN_PX = 12;
 const ALIGN_SNAP_MAX_PX = 24;
 
 function cellSizeForDirection(direction) {
@@ -15,10 +14,8 @@ function cellSizeForDirection(direction) {
 
 function alignSnapTolerance(direction) {
   const cellSize = cellSizeForDirection(direction);
-  return Math.max(
-    ALIGN_SNAP_MIN_PX,
-    Math.min(ALIGN_SNAP_MAX_PX, cellSize * ALIGN_SNAP_RATIO)
-  );
+  // 窄屏也按格距计算，避免固定下限让轻微拖动被识别为已移动一格。
+  return Math.min(ALIGN_SNAP_MAX_PX, cellSize * ALIGN_SNAP_RATIO);
 }
 
 /**
@@ -221,7 +218,7 @@ function pixelsToCells(pixels, direction) {
 
   const releaseTolerance = alignSnapTolerance(direction) * 0.5;
   const cells = Math.floor((Math.abs(pixels) + cellSize / 2 + releaseTolerance) / cellSize);
-  return sign * cells;
+  return sign * cells || 0;
 }
 
 /**

@@ -46,7 +46,7 @@
       <div class="tile-counter">剩余：<span id="tile-count">136</span> 张</div>
       <div class="timer-display">用时：<span id="game-timer">00:00:00</span></div>
       <div class="stat-display">步数：<span id="move-count">0</span></div>
-      <div class="stat-display">提示：<span id="hint-count">0</span> 次</div>
+      <div class="stat-display"><span id="hint-action"></span><span>提示 <span id="hint-count">0</span> 次</span></div>
       <div class="stat-display stat-display--score">得分：<span id="score-count">0</span></div>
     </div>
     <div id="item-bar" class="item-bar"></div>
@@ -90,7 +90,7 @@
 
         <!-- 规则3：连锁文字说明 -->
         <div class="tutorial-rule tutorial-rule--text">
-          <p class="tutorial-rule__desc">③ 拖动消除后若出现新的可消除对，会自动<strong>连锁消除</strong>；当无任何步骤可用时，点击<strong>提示</strong>按钮，确认后即可重新随机排列剩余牌</p>
+          <p class="tutorial-rule__desc">③ 拖动后新产生的配对会<strong>连锁消除</strong>。提示会点亮整组牌，从带箭头的牌开始，按顶部的格数拖动。无路可走时可免费洗牌。</p>
         </div>
 
       </div>
@@ -118,7 +118,7 @@
   <div id="reshuffle-confirm" class="hidden">
     <div class="confirm-box">
       <p class="confirm-title">当前无可用步骤</p>
-      <p class="confirm-desc">是否重新随机排列剩余牌？</p>
+      <p class="confirm-desc">是否免费重排剩余牌？</p>
       <div class="confirm-actions">
         <button id="btn-reshuffle-ok" class="btn btn--primary">确认重排</button>
         <button id="btn-reshuffle-cancel" class="btn btn--secondary">取消</button>
@@ -147,6 +147,7 @@
       <p id="victory-hint-display" class="victory-stat"></p>
       <p id="victory-best-display" class="victory-stat"></p>
       <div class="victory-actions">
+        <button id="btn-next-level" class="btn btn--primary hidden">下一关</button>
         <button id="btn-new-victory" class="btn btn--primary">再来一局</button>
         <button id="btn-share" class="btn btn--secondary" title="分享成绩">分享</button>
         <button id="btn-share-img" class="btn btn--secondary" title="保存成绩卡片">存卡片</button>
@@ -195,7 +196,7 @@
 
   <!-- 键盘操作帮助提示 -->
   <div id="kb-help" class="kb-help hidden" aria-hidden="true">
-    <span class="kb-help__key">方向键</span> 移动
+    <span class="kb-help__key">方向键</span> 移动，选中后同向连按可拖多格
     <span class="kb-help__key">回车</span> 选中/消除/拖拽
     <span class="kb-help__key">Esc</span> 取消
   </div>

@@ -40,7 +40,7 @@ function animateSlide(group, direction, delta) {
 
     setTimeout(() => {
       // 提交最终格位坐标，清除 transform 和 transition
-      commitGroupPosition(group, direction, delta);
+      if (elements[0]?.isConnected) commitGroupPosition(group, direction, delta);
       for (const el of elements) {
         el.style.transition = '';
         el.style.zIndex = '';
@@ -286,9 +286,8 @@ function animateEliminate(pairs, waveIndex = 0, combo = null) {
       // 的清理，留下已脱离 DOM 的僵尸条目阻止 GC，并拖慢后续 getTileElement。
       for (const el of elements) {
         el.classList.remove('tile--composited');
-      }
-      for (const t of allTiles) {
-        removeTileElement(t.instanceId);
+        // 新局会复用相同的牌 ID。已被重绘替换的旧节点无需再移除。
+        if (el.isConnected) removeTileElement(Number(el.dataset.instanceId));
       }
       for (const line of lines) {
         line.remove();
@@ -311,15 +310,15 @@ function animateEliminate(pairs, waveIndex = 0, combo = null) {
 /**
  * 连锁消除序列动画：逐波播放
  * waves: [{ eliminated: [{a,b}], stateAfter }]
- * onWaveComplete(stateAfter): 每波动画结束后的回调（更新游戏状态）
+ * isCurrent(): 开新局或结算后停止播放剩余波次
  */
-async function runEliminationSequence(waves, onWaveComplete, combo = null) {
+async function runEliminationSequence(waves, isCurrent, combo = null) {
   for (let i = 0; i < waves.length; i++) {
     const wave = waves[i];
     SoundController.playChainWave(i);
     await animateEliminate(wave.eliminated, i, combo);
     await wait(ANIM.CHAIN_DELAY);
-    onWaveComplete(wave.stateAfter);
+    if (!isCurrent()) return;
   }
 }
 
@@ -345,6 +344,7 @@ function markHintOrigin(origin, direction, delta) {
   const arrow = document.createElement('div');
   arrow.className = HINT_ARROW_CLASS;
   arrow.dataset.dir = hintArrowDirection(direction, delta);
+  arrow.setAttribute('aria-hidden', 'true');
   el.appendChild(arrow);
 }
 
@@ -358,7 +358,13 @@ function animateHint(group, hint = null) {
     const el = getTileElement(g.tile.instanceId);
     if (el) el.classList.add('tile--hint');
   }
-  if (hint) markHintOrigin(hint.start, hint.direction, hint.delta);
+  if (!hint) return;
+  markHintOrigin(hint.start, hint.direction, hint.delta);
+  const dir = hintArrowDirection(hint.direction, hint.delta);
+  const text = '向' + { right: '右', left: '左', up: '上', down: '下' }[dir] + '拖 ' + Math.abs(hint.delta) + ' 格';
+  const action = document.getElementById('hint-action');
+  if (action) action.textContent = text;
+  return text;
 }
 
 // 清除提示动画
@@ -404,6 +410,7 @@ async function runDealAnimation(boardEl, height) {
 
   // 3. 从最底行（height-1）逐行翻到顶行（0）
   for (let row = height - 1; row >= 0; row--) {
+    if (!allTiles[0]?.isConnected) return;
     const rowEls = rows[row];
     for (const el of rowEls) {
       el.classList.remove('tile--deal-hidden'); // 触发 rotateY(180→0) 过渡
@@ -420,7 +427,7 @@ async function runDealAnimation(boardEl, height) {
     el.classList.remove('tile--deal-animating');
   }
   // 6. 发牌结束，移除透视，让牌回到平面渲染（避免长期 3D 合成开销）
-  boardEl.classList.remove('board--dealing');
+  if (allTiles[0]?.isConnected) boardEl.classList.remove('board--dealing');
 }
 
 export { wait, animateSlide, animateRevert, runEliminationSequence, animateHint, animateInvalidTile, clearHintAnimation, runDealAnimation };

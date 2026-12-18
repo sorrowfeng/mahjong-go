@@ -29,7 +29,7 @@ describe('modes.js 模式定义', () => {
     const c = MODES.classic;
     expect(c.timeBudget).toBeNull();
     expect(c.moveBudget).toBeNull();
-    expect(c.scoring).toBe(false);
+    expect(c.scoring).toBe(true);
   });
 });
 

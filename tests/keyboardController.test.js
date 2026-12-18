@@ -1,6 +1,8 @@
 // keyboardController.test.js — 键盘控制器（DOM 层）jsdom 测试
 import { createKeyboardController } from '../js/keyboardNav.js';
 import { DIR } from '../js/constants.js';
+import { getTileElement, renderBoard } from '../js/renderer.js';
+import { findHint } from '../js/hintSystem.js';
 
 afterEach(() => {
   document.body.innerHTML = '';
@@ -245,4 +247,68 @@ describe('createKeyboardController', () => {
     expect(calls.drag.length).toBe(0);
     ctrl.disable();
   });
+});
+
+function keyboardGame(rows) {
+  let id = 0;
+  const grid = rows.map(row => row.map(t => t === null ? null : { instanceId: id++, tileTypeId: t, type: 'wan' }));
+  const state = { grid, height: grid.length, width: grid[0].length };
+  document.body.innerHTML = '<div id="board"></div>';
+  const board = document.getElementById('board');
+  renderBoard(state, board);
+  const handleDragEnd = jest.fn();
+  const announce = jest.fn();
+  const ctrl = createKeyboardController({
+    getState: () => state, getPhase: () => 'IDLE', getTileElement, handleDragEnd, announce,
+  });
+  ctrl.enable();
+  const press = (...keys) => keys.forEach(key => ctrl.handleKey({ key, preventDefault() {} }));
+  return { state, board, ctrl, handleDragEnd, announce, press };
+}
+
+const rightTwo = [[1, 2, null, null], [2, null, 1, null]];
+const downTwo = rightTwo[0].map((_, i) => rightTwo.map(row => row[i]));
+test.each([
+  ['ArrowRight', '右', rightTwo],
+  ['ArrowDown', '下', downTwo],
+])('重复按 %s 可执行两格提示，超过边界时维持两格', (key, label, rows) => {
+  const { state, board, ctrl, handleDragEnd, announce, press } = keyboardGame(rows);
+  const { start, group, direction, delta } = findHint(state);
+  expect(delta).toBe(2);
+  ctrl.setCursor(start.row, start.col);
+  press('Enter', key);
+  expect(announce).toHaveBeenLastCalledWith(expect.stringContaining('向' + label + '拖 1 格，无法消除'));
+  press(key, key);
+  expect(announce).toHaveBeenLastCalledWith(expect.stringContaining('向' + label + '拖 2 格，可消除'));
+  expect(board.querySelectorAll('.tile--hint')).toHaveLength(2);
+  expect(board.querySelectorAll('.tile__hint-arrow')).toHaveLength(1);
+  expect(handleDragEnd).not.toHaveBeenCalled();
+  press('Enter');
+  expect(handleDragEnd).toHaveBeenCalledWith({ group, direction, delta });
+  expect(board.querySelector('.tile--hint,.tile__hint-arrow,.kb-origin')).toBeNull();
+});
+
+test('反向重选从一格开始，旧高亮和取消后的箭头清除', () => {
+  const { board, ctrl, announce, press, handleDragEnd } = keyboardGame([[null, null, 1, 2, 3, null, null]]);
+  ctrl.setCursor(0, 3);
+  press('Enter', 'ArrowRight', 'ArrowRight', 'ArrowLeft');
+  expect(announce).toHaveBeenLastCalledWith(expect.stringContaining('向左拖 1 格'));
+  const cols = Array.from(board.querySelectorAll('.tile--hint'), el => el.dataset.col);
+  expect(cols).toEqual(['2', '3']);
+  expect(board.querySelector('.tile__hint-arrow').dataset.dir).toBe('left');
+  press('Escape');
+  expect(board.querySelector('.tile--hint,.tile__hint-arrow,.kb-origin')).toBeNull();
+  expect(handleDragEnd).not.toHaveBeenCalled();
+});
+
+test('改选受阻方向后，不会提交上一次预览，随后可向上移动两格', () => {
+  const { board, ctrl, announce, press, handleDragEnd } = keyboardGame([[null], [null], [1]]);
+  ctrl.setCursor(2, 0);
+  press('Enter', 'ArrowUp', 'ArrowDown', 'Enter');
+  expect(announce).toHaveBeenLastCalledWith('无法向下移动');
+  expect(board.querySelector('.tile__hint-arrow')).toBeNull();
+  expect(handleDragEnd).not.toHaveBeenCalled();
+  press('ArrowUp', 'ArrowUp', 'Enter');
+  expect(announce).toHaveBeenLastCalledWith(expect.stringContaining('向上拖 2 格'));
+  expect(handleDragEnd).toHaveBeenCalledWith(expect.objectContaining({ direction: DIR.VERTICAL, delta: -2 }));
 });

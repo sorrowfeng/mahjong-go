@@ -4,7 +4,7 @@ import { DIR } from '../js/constants.js';
 import { generateDeck, shuffleDeck } from '../js/tileDefinitions.js';
 import { createBoardFromDeck, createEmptyBoard, setTile } from '../js/boardState.js';
 import { applySlide } from '../js/movementLogic.js';
-import { checkVictory, findAllPairs, resolveChainElimination } from '../js/gameLogic.js';
+import { checkVictory, findAllPairs, resolveChainElimination, resolveNewPairChain } from '../js/gameLogic.js';
 import { findHint } from '../js/hintSystem.js';
 
 
@@ -34,10 +34,14 @@ describe('findHint()', () => {
     expect(findHint(board)).toBeNull();
   });
 
-  test('棋盘上有可行移动时返回提示对象', () => {
-    // row0: [1, null, 1] — typeId=1 在 col0 和 col2
-    // 将 col0 的牌向右移动 1 格 → [null, 1, 1] → 产生配对
+  test('已有一对同行无遮挡的牌，横向平移没有产生新配对，不应提示拖动', () => {
     const board = buildBoard([[1, null, 1]]);
+    expect(findAllPairs(board)).toHaveLength(1);
+    expect(findHint(board)).toBeNull();
+  });
+
+  test('棋盘上有可行移动时返回提示对象', () => {
+    const board = buildBoard([[1, null], [null, 1]]);
     const hint = findHint(board);
     expect(hint).not.toBeNull();
     expect(hint).toHaveProperty('group');
@@ -47,22 +51,23 @@ describe('findHint()', () => {
   });
 
   test('提示中的 direction 为合法值', () => {
-    const board = buildBoard([[1, null, 1]]);
+    const board = buildBoard([[1, null], [null, 1]]);
     const hint = findHint(board);
-    if (hint) {
-      expect([DIR.HORIZONTAL, DIR.VERTICAL]).toContain(hint.direction);
-    }
+    expect([DIR.HORIZONTAL, DIR.VERTICAL]).toContain(hint.direction);
   });
 
-  test('按提示执行后确实产生配对', () => {
+  test('存在存量配对时仍能找到确实产生新配对的拖动', () => {
     const board = buildBoard([
-      [1, null, 1, null, null],
+      [1, 1, null, null],
+      [2, null, null, null],
+      [null, null, 2, null],
     ]);
     const hint = findHint(board);
     expect(hint).not.toBeNull();
     const proposed = applySlide(board, hint.group, hint.direction, hint.delta);
-    const pairs = findAllPairs(proposed);
-    expect(pairs.length).toBeGreaterThan(0);
+    const waves = resolveNewPairChain(board, proposed);
+    expect(waves).toHaveLength(1);
+    expect(waves[0].eliminated[0].a.tile.tileTypeId).toBe(2);
   });
 
   test('死局棋盘：无任何可配对移动，返回 null', () => {
@@ -79,15 +84,14 @@ describe('findHint()', () => {
   });
 
   test('可以通过垂直移动触发配对', () => {
-    // col0: row0=typeId5, row1=null, row2=typeId5
-    // 将 row0 的牌向下移 1 → row1=5，row0=null → row1和row2的5相邻 → 配对
+    // 首张牌向下移动一格，与右侧 5 配对。
     const board = buildBoard([
-      [5],
-      [null],
-      [5],
+      [5, 3],
+      [null, 5],
     ]);
     const hint = findHint(board);
     expect(hint).not.toBeNull();
+    expect(hint.direction).toBe(DIR.VERTICAL);
     const proposed = applySlide(board, hint.group, hint.direction, hint.delta);
     expect(findAllPairs(proposed).length).toBeGreaterThan(0);
   });

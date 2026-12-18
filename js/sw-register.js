@@ -8,6 +8,8 @@ function showUpdateToast(text = '新版本已就绪，点击刷新') {
   const el = document.getElementById('toast-msg');
   if (!el) return;
   el.textContent = text;
+  clearTimeout(el._swToastTimer);
+  el.classList.remove('hidden');
   // 复用 flashElement 的隐藏逻辑；无则 5 秒后自行隐藏
   const t = setTimeout(() => { el.classList.add('hidden'); }, 5000);
   el._swToastTimer = t;

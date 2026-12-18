@@ -65,6 +65,8 @@ function createTileElement(tileInstance, row, col) {
 
 // 初始渲染：清空容器，全量渲染所有牌
 function renderBoard(state, boardEl) {
+  clearHintText();
+  boardEl.classList.remove('board--dealing');
   boardEl.innerHTML = '';
   _tileElementCache.clear();
 
@@ -128,7 +130,13 @@ function setTileHinted(el, hinted) {
 }
 
 // 清除所有提示高亮（含拖动起点标记与方向箭头）
+function clearHintText() {
+  const action = document.getElementById('hint-action');
+  if (action) action.textContent = '';
+}
+
 function clearAllHints(boardEl) {
+  clearHintText();
   boardEl.querySelectorAll('.tile--hint, .tile--hint-origin').forEach(el => {
     el.classList.remove('tile--hint', 'tile--hint-origin');
   });
@@ -187,7 +195,7 @@ function diffRenderBoard(prevState, nextState, boardEl) {
   for (let r = 0; r < prevState.height; r++) {
     for (let c = 0; c < prevState.width; c++) {
       const tile = prevState.grid[r][c];
-      if (tile) prevPos.set(tile.instanceId, { row: r, col: c });
+      if (tile) prevPos.set(tile.instanceId, { row: r, col: c, type: tile.tileTypeId });
     }
   }
 
@@ -210,7 +218,11 @@ function diffRenderBoard(prevState, nextState, boardEl) {
       boardEl.appendChild(createTileElement(tile, row, col));
     } else {
       const prev = prevPos.get(id);
-      if (prev.row !== row || prev.col !== col) {
+      // 洗牌保留实例编号但会更换牌面，撤销时必须同步恢复图片。
+      if (prev.type !== tile.tileTypeId) {
+        removeTileElement(id);
+        boardEl.appendChild(createTileElement(tile, row, col));
+      } else if (prev.row !== row || prev.col !== col) {
         const el = getTileElement(id);
         if (el) updateTilePosition(el, row, col);
       }

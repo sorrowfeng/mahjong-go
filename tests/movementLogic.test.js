@@ -1,6 +1,6 @@
 // tests/movementLogic.test.js
 
-import { DIR } from '../js/constants.js';
+import { DIR, TILE_WIDTH, _applyTileSize } from '../js/constants.js';
 import { selectGroup, calcMaxSlide, applySlide, pixelsToCells, snapOffsetToGrid, clampDelta } from '../js/movementLogic.js';
 
 
@@ -243,6 +243,20 @@ describe('pixelsToCells()', () => {
   test('垂直：松手时给一点对齐容错', () => {
     expect(pixelsToCells(30, DIR.VERTICAL)).toBe(0);
     expect(pixelsToCells(31, DIR.VERTICAL)).toBe(1);
+  });
+
+  test('窄屏按 28px 格距等比缩放吸附与松手容差', () => {
+    const original = TILE_WIDTH;
+    try {
+      _applyTileSize(26);
+      expect(pixelsToCells(10, DIR.HORIZONTAL)).toBe(0);
+      expect(pixelsToCells(-10, DIR.HORIZONTAL)).toBe(0);
+      expect(pixelsToCells(11, DIR.HORIZONTAL)).toBe(1);
+      expect(snapOffsetToGrid(20, DIR.HORIZONTAL)).toBe(20);
+      expect(snapOffsetToGrid(21, DIR.HORIZONTAL)).toBe(28);
+    } finally {
+      _applyTileSize(original);
+    }
   });
 
   test('零像素返回0', () => {

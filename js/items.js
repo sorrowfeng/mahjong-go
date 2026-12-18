@@ -5,10 +5,10 @@
 // 避免 items.js ↔ gameController 循环依赖。
 //
 // 道具类型：
-//   reshuffle  洗牌卡：等价死局重排，消耗道具直接重排剩余牌（免确认）
-//   undo       撤销卡：解锁一次撤销（即使撤销栈为空也能回退一局开始）
-//   hint       提示卡：解锁一次提示
-//   hammer     锤子：直接消除任意一对，并触发连锁（复用连锁算子，绕过拖动选组）
+//   reshuffle  洗牌卡：主动洗牌消耗一张，死局重排免费
+//   undo       撤销卡：免费次数用完后，撤销一个有效步骤
+//   hint       提示卡：免费次数用完后，额外获得一次有效提示
+//   hammer     锤子：选中可直接消除的一对后扣除，触发全局连锁
 
 const ITEMS_KEY = 'mahjong-items-v1';
 const DEFAULT_STOCK = {

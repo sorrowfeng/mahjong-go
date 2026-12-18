@@ -5,7 +5,7 @@
   "scripts": {
     "test": "jest --coverage",
     "test:watch": "jest --watch",
-    "deploy": "gh-pages -d . --dotfiles false --src \"{index.html,css/**,js/**,assets/**}\""
+    "deploy": "node deploy.js"
   },
   "devDependencies": {
     "@babel/preset-env": "^7.29.7",

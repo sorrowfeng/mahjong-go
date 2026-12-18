@@ -628,10 +628,6 @@ header h1::after {
   font-size: 0.94rem !important;
 }
 
-#btn-new-victory {
-  margin-top: 14px;
-}
-
 .confirm-box {
   padding: 24px 28px;
   border-color: rgba(57, 139, 101, 0.22);
@@ -1511,6 +1507,8 @@ body.left-handed .toolbar-stats {
 /* ===== P2 分享按钮 ===== */
 .victory-actions {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 10px;
   justify-content: center;
   margin-top: 14px;
@@ -1659,4 +1657,11 @@ body.left-handed .toolbar-stats {
   }
 }
 
-
+/* 复用提示计数栏，拖动时不占用牌桌区域。 */
+#hint-action:empty, #hint-action:not(:empty) + span,
+#btn-next-level.hidden { display: none; }
+#hint-action:not(:empty) { font-weight: 800; }
+.item-btn[aria-pressed="true"] {
+  outline: 2px solid #ffbc44;
+  outline-offset: 2px;
+}

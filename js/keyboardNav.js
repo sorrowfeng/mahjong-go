@@ -1,10 +1,10 @@
 // keyboardNav.js — 键盘完全可玩（可访问性）
 //
 // 让纯键盘玩家能完成全部操作：方向键移动光标 → Enter 选中起点
-// → 方向键选择拖拽方向 → Enter 执行（复用现有消除/连锁逻辑）。
+// → 方向键选择拖拽方向与格数 → Enter 执行（复用现有消除/连锁逻辑）。
 //
 // 分两层：
-//  1. 纯逻辑（可测，无 DOM）：光标移动、单步拖拽构造
+//  1. 纯逻辑（可测，无 DOM）：光标移动、拖拽构造
 //  2. DOM 控制器：光标渲染 + 键盘事件绑定 + aria-live 播报
 //
 // 关键约束：不触碰核心消除算子。点击消除走 handleTileClick，
@@ -15,6 +15,8 @@ import { DIR } from './constants.js';
 import { getTile } from './boardState.js';
 import { collectDragGroup, calcMaxSlide, applySlide } from './movementLogic.js';
 import { resolveNewPairChain, findAllPairs } from './gameLogic.js';
+import { animateHint } from './animationController.js';
+import { clearAllHints } from './renderer.js';
 
 // ─────────────────────────────────────────────────────────────────────
 // 1. 纯逻辑
@@ -92,12 +94,12 @@ function buildKeyboardDrag(state, row, col, direction, sign, delta) {
 }
 
 /**
- * 单步拖拽（delta=1），并判断是否会产生消除。
+ * 预览拖拽（默认一格），并判断是否会产生消除。
  * 返回 { group, direction, delta, wouldMatch }。
  * 若该方向无法移动（delta 为 0），wouldMatch 恒 false。
  */
-function previewStepDrag(state, row, col, direction, sign) {
-  const built = buildKeyboardDrag(state, row, col, direction, sign, 1);
+function previewStepDrag(state, row, col, direction, sign, distance = 1) {
+  const built = buildKeyboardDrag(state, row, col, direction, sign, distance);
   if (!built || built.delta === 0) {
     return { group: built ? built.group : [], direction, delta: 0, wouldMatch: false };
   }
@@ -120,10 +122,10 @@ export {
 
 const CURSOR_ID = 'kb-cursor';
 const ARROW_KEY = {
-  ArrowUp: { dr: -1, dc: 0 },
-  ArrowDown: { dr: 1, dc: 0 },
-  ArrowLeft: { dr: 0, dc: -1 },
-  ArrowRight: { dr: 0, dc: 1 },
+  ArrowUp: { dr: -1, dc: 0, label: '上' },
+  ArrowDown: { dr: 1, dc: 0, label: '下' },
+  ArrowLeft: { dr: 0, dc: -1, label: '左' },
+  ArrowRight: { dr: 0, dc: 1, label: '右' },
 };
 
 /**
@@ -152,7 +154,7 @@ const ARROW_KEY = {
   let enabled = false;
   let cursor = null;        // {row, col}
   let origin = null;        // 起点（选中后进入"拖拽方向"阶段）
-  let pendingDir = null;    // {direction, sign} 预选的拖拽方向
+  let pendingDir = null;    // {direction, sign, delta} 预选的拖拽方向与格数
   let originEl = null;      // 起点高亮元素
   // 光标可见性：默认隐藏，首次按下方向键/回车时才显示。
   // 鼠标玩家完全看不到闪烁的指示框；只有真正开始用键盘操作才出现。
@@ -213,6 +215,7 @@ const ARROW_KEY = {
 
   // 清除起点与拖拽方向预选
   function clearOrigin() {
+    if (origin && boardEl()) clearAllHints(boardEl());
     origin = null;
     pendingDir = null;
     if (originEl) {
@@ -283,18 +286,27 @@ const ARROW_KEY = {
       // 首次按下方向键才点亮光标（鼠标玩家无感知）
       revealCursorOnFirstUse();
       if (!cursor) return;
-      const { dr, dc } = ARROW_KEY[key];
+      const { dr, dc, label } = ARROW_KEY[key];
 
       // 已选中起点：方向键进入拖拽方向预选（不立即执行）
       if (origin) {
         const direction = (dc !== 0) ? DIR.HORIZONTAL : DIR.VERTICAL;
         const sign = (dc > 0 || dr > 0) ? 1 : -1;
-        // 预判该方向单步是否可消，播报给读屏
-        const pre = previewStepDrag(state, origin.row, origin.col, direction, sign);
-        pendingDir = { direction, sign, delta: 1 };
-        announce(pre.wouldMatch
-          ? `按回车拖向右方可消除`
-          : `已选择方向，按回车拖拽`);
+        // 重复同方向逐格增加，换方向则从一格开始，预览和提交都按实际空位限位。
+        const same = pendingDir?.direction === direction && pendingDir.sign === sign;
+        const distance = same ? Math.abs(pendingDir.delta) + 1 : 1;
+        const pre = previewStepDrag(state, origin.row, origin.col, direction, sign, distance);
+        const board = boardEl();
+        if (board) clearAllHints(board);
+        if (!pre.delta) {
+          pendingDir = null;
+          announce(`无法向${label}移动`);
+          return;
+        }
+        pendingDir = { direction, sign, delta: pre.delta };
+        const start = { ...origin, tile: getTile(state, origin.row, origin.col) };
+        animateHint(pre.group, { start, direction, delta: pre.delta });
+        announce(`向${label}拖 ${Math.abs(pre.delta)} 格，${pre.wouldMatch ? '可消除' : '无法消除'}，按回车执行`);
         return;
       }
 
@@ -345,7 +357,7 @@ const ARROW_KEY = {
         origin = { ...cursor };
         pendingDir = null;
         renderOrigin();
-        announce('已选中起点，用方向键选择拖拽方向，回车执行');
+        announce('已选中起点，重复按同一方向键增加格数，回车执行');
       }
       return;
     }

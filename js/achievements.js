@@ -3,28 +3,40 @@
 // 成就定义数据化，判定逻辑为纯函数（输入当前状态快照 → 返回新解锁的成就 id）。
 // 达成时通过注入的 notify 回调弹出 toast（避免依赖 DOM，便于测试）。
 //
-// 判定输入 unified"事件快照"，聚合来自 gameController 的各类事件：
+// 判定输入为 gameController 的事件快照：
 //   { event, ... }  event ∈ 'victory' | 'pairs' | 'chain' | 'level'
-//   victory: { won, mode, stars, moves, hints, undoUsed, isDaily }
+//   victory: { won, mode, stars, moves, hints, undoUsed, isDaily, dailyDate }
 //   pairs:   { totalPairs }        累计消除对数（来自 stats）
 //   chain:   { maxChain }          本局最长连锁
 //   level:   { starsCount, levelId }
 
 const ACH_KEY = 'mahjong-achievements-v1';
 
-// 成就定义表。check(ctx, current, stats) 返回 true 表示达成。
-// ctx 是上面的事件快照；current 是当前已解锁成就集合（Set 语义的 {id:true}）。
+// 兼容省略 won 的旧事件，显式失败仅更新累计成就。
+function isWin(ctx) {
+  return ctx.event === 'victory' && ctx.won !== false;
+}
+
+// 日期使用开局的每日题号，按 UTC 日历日计算差值，避开夏令时切换。
+function dayNumber(date) {
+  if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
+  const time = Date.parse(date + 'T00:00:00Z');
+  if (!Number.isFinite(time) || new Date(time).toISOString().slice(0, 10) !== date) return null;
+  return time / 86400000;
+}
+
+// check(ctx, acc, stats) 返回 true 表示达成。
 const ACHIEVEMENTS = Object.freeze([
-  { id: 'first_victory',   name: '初露锋芒',   icon: '🏆', desc: '首次通关',       check: (ctx) => ctx.event === 'victory' },
+  { id: 'first_victory',   name: '初露锋芒',   icon: '🏆', desc: '首次通关',       check: isWin },
   { id: 'veteran_10',      name: '常胜将军',   icon: '⚔️', desc: '累计通关 10 次',  check: (ctx, cur, stats) => stats.victories >= 10 },
   { id: 'pairs_100',       name: '百发百中',   icon: '🎯', desc: '累计消除 100 对', check: (ctx, cur, stats) => stats.totalPairs >= 100 },
   { id: 'pairs_500',       name: '千锤百炼',   icon: '🔨', desc: '累计消除 500 对', check: (ctx, cur, stats) => stats.totalPairs >= 500 },
   { id: 'chain_5',         name: '连锁大师',   icon: '⛓️', desc: '单局触发 5 段连锁', check: (ctx) => ctx.event === 'chain' && ctx.maxChain >= 5 },
-  { id: 'clean_win',       name: '无懈可击',   icon: '🧹', desc: '无提示、无撤销通关', check: (ctx) => ctx.event === 'victory' && ctx.moves > 0 && ctx.hints === 0 && ctx.undoUsed === 0 },
-  { id: 'daily_streak_7',  name: '风雨无阻',   icon: '📅', desc: '连续 7 天完成每日挑战', check: (ctx, cur, stats) => ctx.event === 'victory' && !!ctx.isDaily },
+  { id: 'clean_win',       name: '无懈可击',   icon: '🧹', desc: '无提示、无撤销通关', check: (ctx) => isWin(ctx) && ctx.moves > 0 && ctx.hints === 0 && ctx.undoUsed === 0 },
+  { id: 'daily_streak_7',  name: '风雨无阻',   icon: '📅', desc: '连续 7 天完成每日挑战', check: (ctx, acc) => isWin(ctx) && !!ctx.isDaily && acc.daily?.streak >= 7 },
   { id: 'level_3star',     name: '完美主义者', icon: '⭐', desc: '任一关卡三星通关', check: (ctx) => ctx.event === 'level' && ctx.starsCount >= 3 },
   { id: 'level_all',       name: '登峰造极',   icon: '👑', desc: '全部关卡通关',   check: (ctx, cur, stats) => ctx.event === 'level' && !!ctx.allLevelsDone },
-  { id: 'move_swift',      name: '行云流水',   icon: '💨', desc: '30 步以内通关',  check: (ctx) => ctx.event === 'victory' && ctx.moves > 0 && ctx.moves <= 30 },
+  { id: 'move_swift',      name: '行云流水',   icon: '💨', desc: '30 步以内通关',  check: (ctx) => isWin(ctx) && ctx.moves > 0 && ctx.moves <= 30 },
 ]);
 
 const ACHIEVEMENT_IDS = ACHIEVEMENTS.map(a => a.id);
@@ -40,10 +52,17 @@ function loadAchievements() {
     if (!raw) return defaultAchievements();
     const parsed = JSON.parse(raw);
     if (!parsed || typeof parsed !== 'object') return defaultAchievements();
-    return {
-      unlocked: (parsed.unlocked && typeof parsed.unlocked === 'object') ? parsed.unlocked : {},
-      notified: (parsed.notified && typeof parsed.notified === 'object') ? parsed.notified : {},
-    };
+    const acc = defaultAchievements();
+    for (const field of ['unlocked', 'notified']) {
+      for (const id of ACHIEVEMENT_IDS) {
+        if (parsed[field]?.[id] === true) acc[field][id] = true;
+      }
+    }
+    const { lastDate, streak } = parsed.daily || {};
+    if (dayNumber(lastDate) != null && Number.isSafeInteger(streak) && streak > 0) {
+      acc.daily = { lastDate, streak };
+    }
+    return acc;
   } catch (e) {
     return defaultAchievements();
   }
@@ -68,15 +87,24 @@ function unlockCount(acc) {
 // 不修改入参；同时返回更新后的 achievements 状态。
 function evaluateEvent(acc, ctx, stats) {
   const next = {
+    ...acc,
     unlocked: { ...acc.unlocked },
     notified: { ...acc.notified },
   };
+  if (isWin(ctx) && ctx.isDaily) {
+    const day = dayNumber(ctx.dailyDate);
+    const prev = dayNumber(acc.daily?.lastDate);
+    if (day != null && (prev == null || day > prev)) {
+      const streak = prev != null && day === prev + 1 ? acc.daily.streak + 1 : 1;
+      next.daily = { lastDate: ctx.dailyDate, streak };
+    }
+  }
   const newly = [];
   for (const a of ACHIEVEMENTS) {
     if (next.unlocked[a.id]) continue;
     let ok = false;
     try {
-      ok = a.check(ctx, next.unlocked, stats) === true;
+      ok = a.check(ctx, next, stats) === true;
     } catch (e) {
       ok = false;
     }
@@ -93,17 +121,12 @@ function evaluateEvent(acc, ctx, stats) {
 function recordEvent(ctx, stats, notify = null) {
   const acc = loadAchievements();
   const { acc: next, newly } = evaluateEvent(acc, ctx, stats);
-  if (newly.length > 0) {
-    saveAchievements(next);
-    if (typeof notify === 'function') {
-      for (const id of newly) {
-        if (!next.notified[id]) {
-          const def = ACHIEVEMENTS.find(a => a.id === id);
-          if (def) notify(def);
-        }
-      }
-    }
-  }
+  const pending = typeof notify === 'function'
+    ? ACHIEVEMENTS.filter(a => newly.includes(a.id) && !next.notified[a.id]) : [];
+  for (const def of pending) next.notified[def.id] = true;
+  // 第 2–6 天通常没有新成就，也要保存连续通关进度。
+  if (newly.length || next.daily !== acc.daily) saveAchievements(next);
+  for (const def of pending) notify(def);
   return newly;
 }
 
