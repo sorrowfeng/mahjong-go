@@ -82,6 +82,25 @@ export function loadFaces() {
   })));
 }
 
+export function hintArrow(tile: Node, direction: '右' | '左' | '上' | '下') {
+  const { width, height } = tile.getComponent(UITransform)!.contentSize;
+  const size = Math.min(width, height) * .38;
+  const badge = node(tile, 'HintArrow', size, size, width * .28, -height * .27);
+  badge.angle = { 右: 0, 左: 180, 上: 90, 下: -90 }[direction];
+  const g = badge.addComponent(Graphics);
+  box(g, size, size, size / 2, '#073f37');
+  box(g, size, size, size / 2, cream, 0, 0, size * .05);
+  g.strokeColor = new Color().fromHEX(cream);
+  g.lineWidth = size * .1;
+  g.moveTo(-size * .27, 0);
+  g.lineTo(size * .23, 0);
+  g.moveTo(0, size * .23);
+  g.lineTo(size * .23, 0);
+  g.lineTo(0, -size * .23);
+  g.stroke();
+  return badge;
+}
+
 export function tileNode(parent: Node, tile: Tile, w: number, h: number, textOnly = false) {
   const n = node(parent, tile.label, w, h);
   const g = n.addComponent(Graphics);

@@ -7,7 +7,7 @@ import { Point, layout, motion } from '../game/gesture';
 import { finish, save } from '../game/progress';
 import { Sound } from '../platform/Sound';
 import type { Settings } from '../systems/settings';
-import { box, button, cream, gold, label, node, palettes, tileNode } from './kit';
+import { box, button, cream, gold, hintArrow, label, node, palettes, tileNode } from './kit';
 
 type Gesture = {
   id: number | null;
@@ -29,6 +29,7 @@ export class Table {
   private tiles = new Map<number, ReturnType<typeof tileNode>>();
   private touch: Gesture | null = null;
   private marks: PlacedTile[] = [];
+  private arrow: Node | null = null;
   private busy = false;
   private hammer = false;
   private message: Label;
@@ -173,9 +174,14 @@ export class Table {
     }
     const hint = s.hint(card);
     if (!hint) return;
-    this.highlight(hint.delta ? [hint.start] : hint.group);
-    const dir = hint.direction && this.grid.axis(hint.direction) === 'horizontal' ? (hint.delta > 0 ? '右' : '左') : (hint.delta > 0 ? '下' : '上');
-    this.updateHud(hint.delta ? '向' + dir + '拖 ' + Math.abs(hint.delta) + ' 格' : '点击金色牌');
+    this.highlight(hint.group);
+    if (hint.direction) {
+      const horizontal = this.grid.axis(hint.direction) === 'horizontal';
+      const dir = horizontal ? (hint.delta > 0 ? '右' : '左') : (hint.delta > 0 ? '下' : '上');
+      const start = this.tiles.get(hint.start.tile.instanceId)!.node;
+      this.arrow = hintArrow(start, dir);
+      this.updateHud('向' + dir + '拖 ' + Math.abs(hint.delta) + ' 格');
+    } else this.updateHud('点击金色牌');
     this.sound.play('tap');
     save(s);
   }
@@ -192,10 +198,13 @@ export class Table {
     const tile = getTile(this.session.board, start.row, start.col);
     if (!tile) return;
     this.touch = { id: e.getID(), start, origin, drag: null };
-    this.highlight([{ ...start, tile }]);
+    // 按住提示起点时保留整组高亮，直到拖动方向确定。
+    if (this.arrow?.parent !== this.tiles.get(tile.instanceId)!.node) this.highlight([{ ...start, tile }]);
   }
 
   private highlight(group: PlacedTile[]) {
+    this.arrow?.destroy();
+    this.arrow = null;
     for (const item of this.marks) this.tiles.get(item.tile.instanceId)?.paint(false);
     this.marks = group;
     for (const item of group) this.tiles.get(item.tile.instanceId)?.paint(true);
