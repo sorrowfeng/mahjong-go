@@ -79,6 +79,8 @@ export class MahjongGame extends Component {
       }
       return;
     }
+    if (key === KeyCode.KEY_U && this.screen === 'play' && this.session?.status === 'stuck')
+      return this.undoDeadlock(this.session);
     if (key === KeyCode.SPACE && this.screen === 'pause') return this.show('play');
     if (key === KeyCode.ENTER && this.screen === 'home') {
       if (this.session) this.show('play');
@@ -199,6 +201,22 @@ export class MahjongGame extends Component {
     else start();
   }
 
+  // 死局弹窗没有 Table，按钮和 U 键共用此入口。撤销次数、库存和棋盘都由 Session 管理。
+  private undoDeadlock(s: Session) {
+    if (!s.history.length || s.status !== 'stuck') return;
+    const needsCard = s.needsCard('undo');
+    const undo = () => {
+      if (s.status !== 'stuck' || !s.undo(needsCard)) return;
+      save(s);
+      this.sound.play('undo');
+      this.show('play');
+    };
+    if (!needsCard) return undo();
+    if (s.stock.undo) {
+      this.confirm('使用撤销卡', '撤回上一步将消耗 1 张撤销卡，当前有 ' + s.stock.undo + ' 张。', undo);
+    }
+  }
+
   private showTable(deal: boolean) {
     const s = this.session!;
     const redraw = () => this.show('play');
@@ -209,10 +227,19 @@ export class MahjongGame extends Component {
         useCard: id => this.table?.useAid(id, true),
       }, deal, this.desktop);
     } else if (s.status === 'stuck') {
-      this.menu.choices('暂无可走的步骤', '剩余牌会保留原位置，免费重排牌面。', [
-        ['免费洗牌', () => { s.reshuffle(); this.sound.play('shuffle'); save(s); redraw(); }],
-        ['返回大厅', () => this.show('home')],
-      ]);
+      const options: [string, () => void][] = [];
+      const needsCard = s.needsCard('undo');
+      let detail = '可以退回上一步换个走法，或免费洗牌。';
+      let caption = '';
+      if (!s.history.length) detail = '没有可撤销的记录，可以免费洗牌。';
+      else if (needsCard && !s.stock.undo) detail = '撤销次数和撤销卡已用完，可以免费洗牌。';
+      else {
+        options.push(['撤销上一步', () => this.undoDeadlock(s)]);
+        caption = needsCard ? '撤销需使用 1 张撤销卡' : '按 U 键也可撤销';
+      }
+      options.push(['免费洗牌', () => { s.reshuffle(); this.sound.play('shuffle'); save(s); redraw(); }],
+        ['返回大厅', () => this.show('home')]);
+      this.menu.choices('暂无可走的步骤', detail, options, caption);
     } else {
       const result = s.result();
       const options: [string, () => void][] = [];

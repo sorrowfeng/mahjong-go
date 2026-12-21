@@ -138,6 +138,25 @@ describe('对局、操作和道具', () => {
     expect(new Session().stock).toMatchObject({hint: 0, undo: 0});
   });
 
+  test('横向配对陷入死局后，撤销保留用时，改走纵向即可通关', () => {
+    const game = withBoard([[0, 1, 2, 0, 1, 2], [1, 1, 3, 3, null, null]], 'timed60');
+    game.tap({row: 1, col: 2});
+    const previous = game.turn;
+    game.advance(7);
+    game.tap({row: 1, col: 0});
+    expect(game.status).toBe('stuck');
+    expect(game.undo()).toBe(true);
+    expect(game.status).toBe('playing');
+    expect(game.turn).toEqual(previous);
+    expect(game.result()).toMatchObject({total: 100, moves: 1, elapsed: 7, undoUsed: 1});
+
+    game.tap({row: 0, col: 1});
+    game.drag({row: 0, col: 2}, DIR.VERTICAL, 1);
+    game.drag({row: 0, col: 4}, DIR.HORIZONTAL, -4);
+    game.drag({row: 0, col: 5}, DIR.HORIZONTAL, -3);
+    expect(game.status).toBe('won');
+  });
+
   test('主动重排消耗库存且可撤销，死局重排免费', () => {
     saveItems({...loadItems(), reshuffle: 1});
     const game = new Session();

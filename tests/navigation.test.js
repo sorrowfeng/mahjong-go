@@ -3,6 +3,9 @@ import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
 import { game, input, sys } from 'cc';
 import { begin, resume, save } from '../assets/scripts/game/progress';
+import { createTile } from '../assets/scripts/core/tileDefinitions';
+import { loadItems, saveItems } from '../assets/scripts/systems/items';
+import { saveProgress } from '../assets/scripts/systems/levels';
 import { useMemoryStorage } from './memoryStorage';
 
 // 只替换引擎、音效和界面，保留真正的键盘分派、牌局、存档与页面回调。
@@ -42,7 +45,7 @@ jest.mock('../assets/scripts/views/Menu', () => ({
     settings() { mockPage = {name: 'settings'}; }
     rules(back, tools, progress) { mockPage = {name: 'rules', back, tools, progress}; }
     tools(back) { mockPage = {name: 'tools', back}; }
-    choices(title, _, options) { mockPage = {name: title, ...Object.fromEntries(options)}; }
+    choices(title, _, options, caption) { mockPage = {name: title, caption, ...Object.fromEntries(options)}; }
   },
 }));
 jest.mock('../assets/scripts/views/Table', () => ({
@@ -73,6 +76,76 @@ async function boot() {
 }
 beforeEach(() => { sys.localStorage = useMemoryStorage(); });
 afterEach(() => { app.onDestroy(); });
+
+// 保留真实关卡尺寸与存档校验。消掉第二行的一对后，第一行交错的三对无法移动配对。
+function saveDeadlock(level = 1) {
+  saveProgress({unlocked: level, stars: {}});
+  const session = begin('classic', level);
+  const {width, height, grid} = session.board;
+  for (const row of grid) row.fill(null);
+  [0, 1, 2, 0, 1, 2].forEach((type, col) => { grid[0][col] = createTile(type, col); });
+  grid[1][0] = createTile(3, 6);
+  grid[1][1] = createTile(3, 7);
+  session.turn.score.pairs = width * height / 2 - 4;
+  session.turn.score.total = session.turn.score.pairs * 100;
+  session.turn.moves = 10;
+  session.advance(37);
+  const previous = session.turn;
+  session.tap({row: 1, col: 0});
+  expect(session.status).toBe('stuck');
+  save(session);
+  return {session, previous};
+}
+
+test.each(['按钮', '快捷键'])('死局续玩可用%s撤销并立即保存，恢复后仍可走', async entry => {
+  const {previous, session} = saveDeadlock();
+  await boot();
+  mockPage.play();
+  expect(mockPage.name).toBe('暂无可走的步骤');
+  expect(mockPage.caption).toContain('U');
+  expect(mockPage.免费洗牌).toBeDefined();
+  if (entry === '按钮') mockPage.撤销上一步();
+  else press('KEY_U');
+  expect(mockPage.name).toBe('table');
+  expect(mockPage.session.turn).toEqual(previous);
+  expect(resume()).toMatchObject({
+    status: 'playing', turn: previous, undos: 1, history: [], elapsed: 37, stock: session.stock,
+  });
+});
+
+test('死局耗卡必须确认，取消保留原局，确定只扣一张撤销卡', async () => {
+  const {previous, session} = saveDeadlock(11);
+  await boot();
+  mockPage.play();
+  expect(mockPage.caption).toContain('1 张撤销卡');
+  mockPage.撤销上一步();
+  expect(mockPage.name).toBe('使用撤销卡');
+  press('ESCAPE');
+  expect(mockPage.name).toBe('暂无可走的步骤');
+  expect(resume().turn).toEqual(session.turn);
+  expect(loadItems()).toEqual(session.stock);
+  press('KEY_U');
+  mockPage.确定();
+  expect(mockPage.name).toBe('table');
+  expect(resume()).toMatchObject({turn: previous, undos: 1, stock: {...session.stock, undo: session.stock.undo - 1}});
+});
+
+test.each(['无历史', '无卡'])('死局%s时不显示不可用的撤销操作，仍可返回大厅或免费洗牌', async reason => {
+  saveItems({...loadItems(), undo: 0, reshuffle: 0});
+  const {session} = saveDeadlock(reason === '无卡' ? 11 : 1);
+  if (reason === '无历史') { session.history = []; save(session); }
+  await boot();
+  mockPage.play();
+  expect(mockPage.撤销上一步).toBeUndefined();
+  press('KEY_U');
+  expect(mockPage.name).toBe('暂无可走的步骤');
+  mockPage.返回大厅();
+  expect(mockPage.session.status).toBe('stuck');
+  mockPage.play();
+  mockPage.免费洗牌();
+  expect(mockPage.name).toBe('table');
+  expect(resume()).toMatchObject({status: 'playing', stock: session.stock, undos: 0});
+});
 
 test('回车开局、对局键位、暂停时不把快捷键传给牌桌', async () => {
   await boot();
