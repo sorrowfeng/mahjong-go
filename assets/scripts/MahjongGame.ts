@@ -1,19 +1,20 @@
-import { _decorator, Component, Game, Graphics, Node, game, sys, view } from 'cc';
+import { _decorator, Component, EventKeyboard, Game, Input, KeyCode, Node, game, input, sys, view } from 'cc';
 import { Session } from './game/Session';
 import { begin, resume, save } from './game/progress';
 import { Sound } from './platform/Sound';
 import { LEVEL_COUNT } from './systems/levels';
-import type { ModeId } from './systems/modes';
+import { ModeId, dateSeed } from './systems/modes';
 import { Settings, loadSettings, saveSettings } from './systems/settings';
 import { setStorage } from './systems/storage';
 import { Menu } from './views/Menu';
 import { Table } from './views/Table';
-import { box, label, loadFaces, node, palettes } from './views/kit';
+import { label, loadFaces, node, palettes } from './views/kit';
+import { appear, landscape } from './views/Scenery';
 
 const { ccclass } = _decorator;
 
 type Screen = 'home' | 'modes' | 'levels' | 'settings' | 'rules' | 'records' | 'achievements' |
-  'play' | 'pause' | 'confirm';
+  'level' | 'play' | 'pause' | 'confirm' | 'tools';
 
 @ccclass('MahjongGame')
 export class MahjongGame extends Component {
@@ -24,9 +25,12 @@ export class MahjongGame extends Component {
   private question?: { title: string; detail: string; yes: () => void; cancel: Screen };
   private sound!: Sound;
   private settings!: Settings;
-  private background!: Node;
+  private background?: Node;
+  private backdropKey = '';
+  private practice = { lesson: 0, completed: new Set<number>() };
   private content!: Node;
   private menu!: Menu;
+  private selectedLevel = 1;
   private height = 0;
   private desktop = false;
   private loaded = false;
@@ -36,11 +40,10 @@ export class MahjongGame extends Component {
     this.settings = loadSettings();
     this.sound = new Sound(this.node);
     this.session = resume();
-    this.background = node(this.node, 'Background', 1, 1);
-    this.background.addComponent(Graphics);
     this.content = node(this.node, 'Content', 1, 1);
     label(this.content, '正在整理牌桌…', 0, 0, 30);
     game.on(Game.EVENT_HIDE, this.onHide, this);
+    input.on(Input.EventType.KEY_DOWN, this.keyDown, this);
     view.on('canvas-resize', this.resize, this);
     loadFaces().then(() => {
       if (!this.isValid) return;
@@ -52,6 +55,7 @@ export class MahjongGame extends Component {
 
   protected onDestroy() {
     game.off(Game.EVENT_HIDE, this.onHide, this);
+    input.off(Input.EventType.KEY_DOWN, this.keyDown, this);
     view.off('canvas-resize', this.resize, this);
     if (this.session) save(this.session);
   }
@@ -59,6 +63,39 @@ export class MahjongGame extends Component {
   private onHide() {
     if (this.session) save(this.session);
     if (this.table && this.session?.status === 'playing') this.show('pause');
+  }
+
+  private keyDown(event: EventKeyboard) {
+    if (!this.loaded) return;
+    const key = event.keyCode;
+    if (this.table) {
+      switch (key) {
+        case KeyCode.KEY_H: return this.table.shortcut('hint');
+        case KeyCode.KEY_U: return this.table.shortcut('undo');
+        case KeyCode.KEY_R: return this.table.shortcut('shuffle');
+        case KeyCode.KEY_B: return this.table.shortcut('hammer');
+        case KeyCode.ESCAPE: return this.table.shortcut('cancel');
+        case KeyCode.SPACE: return this.table.shortcut('pause');
+      }
+      return;
+    }
+    if (key === KeyCode.SPACE && this.screen === 'pause') return this.show('play');
+    if (key === KeyCode.ENTER && this.screen === 'home') {
+      if (this.session) this.show('play');
+      else this.newRound('classic');
+      return;
+    }
+    if (key !== KeyCode.ESCAPE || this.screen === 'home') return;
+    this.sound.play('tap');
+    switch (this.screen) {
+      case 'confirm': return this.show(this.question!.cancel);
+      case 'level': return this.show('levels');
+      case 'tools': return this.show('rules');
+      case 'settings': case 'rules': return this.show(this.back);
+      case 'achievements': return this.show('records');
+      case 'pause': return this.show('play');
+      default: this.show('home');
+    }
   }
 
   private resize() {
@@ -72,6 +109,7 @@ export class MahjongGame extends Component {
   private show(screen: Screen, deal = false) {
     if (screen === 'home' && this.session && this.session.status !== 'playing' && this.session.status !== 'stuck')
       this.session = null;
+    const previous = this.screen;
     this.screen = screen;
     this.table = null;
     this.content.active = false;
@@ -83,26 +121,29 @@ export class MahjongGame extends Component {
     const width = this.desktop ? 1800 : 750;
     const scale = Math.min(safe.width / width, safe.height / (this.desktop ? 1145 : 1170)) || 1;
     this.height = this.desktop ? 1145 : Math.min(1760, safe.height / scale);
-    const g = this.background.getComponent(Graphics)!;
-    g.clear();
-    box(g, visible.width + 4, visible.height + 4, 0, theme.base);
-
+    const scene = screen === 'home' ? 'home' : screen === 'play' && this.session?.status === 'playing' ? 'play' : 'page';
+    const backdropKey = [scene, this.settings.theme, visible.width, visible.height].join('/');
+    if (this.backdropKey !== backdropKey) {
+      if (this.background) {
+        this.background.active = false;
+        this.background.destroy();
+      }
+      this.background = landscape(this.node, visible.width, visible.height, theme, scene);
+      this.backdropKey = backdropKey;
+    }
     this.content = node(this.node, screen, width, this.height, safe.x + safe.width / 2 - visible.width / 2,
       safe.y + safe.height / 2 - visible.height / 2);
     this.content.setScale(scale, scale, 1);
-    const panel = node(this.content, 'Felt', width, this.height).addComponent(Graphics);
-    box(panel, width - 6, this.height - 8, 42, theme.felt);
-    box(panel, width - 16, this.height - 18, 39, '#ffd47766', 0, 0, 2);
-    if (screen !== 'play') box(panel, width - 33, this.height - 35, 33, '#ffd47733', 0, 0, 2);
-
-    const menu = this.menu = new Menu(this.content, theme, () => this.sound.play('tap'), this.desktop);
+    if (scene === 'page' && previous !== screen) appear(this.content, 0, -9 * scale);
+    const menu = this.menu = new Menu(this.content, theme, key => this.sound.play(key), this.desktop);
     const home = () => this.show('home');
     const play = () => this.show('play');
     switch (screen) {
       case 'home': {
         const classic = () => this.newRound('classic');
         menu.home(this.session, {
-          play: this.session ? play : classic, classic,
+          play: this.session ? play : classic,
+          daily: () => this.session?.dailyDate === dateSeed() ? play() : this.newRound('daily'),
           levels: () => this.show('levels'), modes: () => this.show('modes'),
           rules: () => this.info('rules'), settings: () => this.info('settings'),
           records: () => this.show('records'),
@@ -110,7 +151,10 @@ export class MahjongGame extends Component {
         break;
       }
       case 'modes': menu.modes(id => this.newRound(id), home); break;
-      case 'levels': menu.levels(id => this.newRound('classic', id), home); break;
+      case 'levels': menu.levels(id => { this.selectedLevel = id; this.show('level'); }, home); break;
+      case 'level':
+        menu.level(this.selectedLevel, () => this.newRound('classic', this.selectedLevel), () => this.show('levels'));
+        break;
       case 'settings':
         menu.settings(this.settings, patch => {
           this.settings = saveSettings({...this.settings, ...patch});
@@ -120,15 +164,17 @@ export class MahjongGame extends Component {
         break;
       case 'records': menu.records(() => this.show('achievements'), home); break;
       case 'achievements': menu.achievements(() => this.show('records')); break;
-      case 'rules': menu.rules(() => this.show(this.back)); break;
+      case 'rules': menu.rules(() => this.show(this.back), () => this.show('tools'), this.practice); break;
+      case 'tools': menu.tools(() => this.show('rules')); break;
       case 'confirm': {
         const {title, detail, yes, cancel} = this.question!;
         menu.choices(title, detail, [['确定', yes], ['取消', () => this.show(cancel)]]);
         break;
       }
       case 'pause':
-        menu.choices('已暂停', this.session!.title, [['继续游戏', play], ['玩法说明', () => this.info('rules')],
-          ['设置', () => this.info('settings')], ['保存并返回大厅', home]]);
+        menu.choices('已暂停', this.session!.title, [['继续游戏', play], ['玩法练习', () => this.info('rules')],
+          ['设置', () => this.info('settings')], ['保存并返回大厅', home]],
+          this.session!.turn.score.total + ' 分    ·    ' + this.session!.turn.moves + ' 步    ·    进度已保存');
         break;
       case 'play': this.showTable(deal); break;
     }
@@ -164,20 +210,18 @@ export class MahjongGame extends Component {
       }, deal, this.desktop);
     } else if (s.status === 'stuck') {
       this.menu.choices('暂无可走的步骤', '剩余牌会保留原位置，免费重排牌面。', [
-        ['免费洗牌', () => { s.reshuffle(); save(s); redraw(); }],
+        ['免费洗牌', () => { s.reshuffle(); this.sound.play('shuffle'); save(s); redraw(); }],
         ['返回大厅', () => this.show('home')],
       ]);
     } else {
       const result = s.result();
-      const title = result.won ? '清桌成功' : s.status === 'timeout' ? '时间到' : '步数用完';
       const options: [string, () => void][] = [];
       const level = s.level?.id;
       if (result.won && level && level < LEVEL_COUNT && result.stars) {
         options.push(['下一关', () => this.newRound('classic', level + 1)]);
       }
       options.push(['再来一局', () => this.newRound(s.mode.id, level)], ['返回大厅', () => this.show('home')]);
-      this.menu.choices(title, result.total + ' 分   ·   ' + result.moves + ' 步   ·   ' + result.elapsed + ' 秒',
-        options, '★ '.repeat(result.stars));
+      this.menu.result(s, options);
     }
   }
 }

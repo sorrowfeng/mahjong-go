@@ -19,6 +19,14 @@ const ITEM_META = Object.freeze({
 export type ItemId = keyof typeof ITEM_META;
 export type Stock = Record<ItemId, number>;
 
+// 牌桌和玩法手册共用同一套显示顺序、图标、快捷键和背包编号。
+export const TOOLBAR = [
+  { id: 'hint', glyph: 'hint', key: 'H', description: '点亮可配对的牌，或标出整组牌和拖动方向。' },
+  { id: 'undo', glyph: 'undo', key: 'U', description: '回到上一步，已用的时间和道具不会返还。' },
+  { id: 'reshuffle', glyph: 'shuffle', key: 'R', description: '打乱剩余牌面。无路可走时可以免费洗牌。' },
+  { id: 'hammer', glyph: 'hammer', key: 'B', description: '点一张能直接消除的牌，触发全桌连锁。' },
+] as const;
+
 const ITEM_IDS = Object.keys(ITEM_META) as ItemId[];
 
 function emptyStock(): Stock {

@@ -52,7 +52,7 @@ function pickTypes({ wan = 9, tiao = 9, tong = 9, zi = 7 } = {}) {
 // rows×cols 必须等于 (wan+tiao+tong+zi) × copies。
 function makeLevel({ id, name, rows, cols, wan, tiao, tong, zi, copies,
   moveBudget = null, hintLimit = null, undoLimit = null,
-  targetScore = 0, stars = null, seed }: LevelConfig): Level {
+  stars = null, targetScore = stars?.[1] ?? 0, seed }: LevelConfig): Level {
   const { ids } = pickTypes({ wan, tiao, tong, zi });
   if (![rows, cols, copies].every(n => Number.isInteger(n) && n > 0)
     || copies % 2 !== 0 || ids.length * copies !== rows * cols) {
@@ -71,19 +71,20 @@ function makeLevel({ id, name, rows, cols, wan, tiao, tong, zi, copies,
 // 关卡清单。难度曲线：
 //   前 3 关教学/入门（宽棋盘、不限或宽裕限额）→ 中期收紧步数/提示 →
 //   后期窄棋盘 + 极紧限额。
+// 一星为清盘基础分。二、三星按各关实战连击和连锁得分分别设定，见 levelPaths.test.js。
 const LEVELS = Object.freeze([
-  makeLevel({ id: 1,  name: '初来乍到', rows: 5, cols: 10, wan: 9, tiao: 9, tong: 7, zi: 0, copies: 2, moveBudget: null, hintLimit: 5, undoLimit: null, targetScore: 600,  stars: [400, 600, 800],  seed: 'mahjong-lv-01' }),
-  makeLevel({ id: 2,  name: '渐入佳境', rows: 5, cols: 10, wan: 9, tiao: 9, tong: 7, zi: 0, copies: 2, moveBudget: 40,  hintLimit: 3, undoLimit: null, targetScore: 800,  stars: [500, 800, 1000], seed: 'mahjong-lv-02' }),
-  makeLevel({ id: 3,  name: '小试牛刀', rows: 6, cols: 10, wan: 8, tiao: 8, tong: 8, zi: 6, copies: 2, moveBudget: 38,  hintLimit: 3, undoLimit: 4,   targetScore: 1000, stars: [650, 1000, 1250], seed: 'mahjong-lv-03' }),
-  makeLevel({ id: 4,  name: '更上层楼', rows: 6, cols: 9,  wan: 8, tiao: 8, tong: 8, zi: 3, copies: 2, moveBudget: 35,  hintLimit: 2, undoLimit: 3,   targetScore: 1100, stars: [700, 1100, 1400], seed: 'mahjong-lv-04' }),
-  makeLevel({ id: 5,  name: '举步维艰', rows: 7, cols: 8,  wan: 7, tiao: 7, tong: 7, zi: 7, copies: 2, moveBudget: 32,  hintLimit: 2, undoLimit: 3,   targetScore: 1200, stars: [800, 1200, 1500], seed: 'mahjong-lv-05' }),
-  makeLevel({ id: 6,  name: '铁锁横江', rows: 7, cols: 8,  wan: 7, tiao: 7, tong: 7, zi: 7, copies: 2, moveBudget: 30,  hintLimit: 2, undoLimit: 2,   targetScore: 1300, stars: [850, 1300, 1650], seed: 'mahjong-lv-06' }),
-  makeLevel({ id: 7,  name: '步步惊心', rows: 8, cols: 8,  wan: 9, tiao: 9, tong: 7, zi: 7, copies: 2, moveBudget: 28,  hintLimit: 1, undoLimit: 2,   targetScore: 1400, stars: [900, 1400, 1750], seed: 'mahjong-lv-07' }),
-  makeLevel({ id: 8,  name: '决胜千里', rows: 8, cols: 7,  wan: 7, tiao: 7, tong: 7, zi: 7, copies: 2, moveBudget: 26,  hintLimit: 1, undoLimit: 1,   targetScore: 1500, stars: [1000, 1500, 1900], seed: 'mahjong-lv-08' }),
-  makeLevel({ id: 9,  name: '柳暗花明', rows: 9, cols: 8,  wan: 5, tiao: 5, tong: 5, zi: 3, copies: 4, moveBudget: 24,  hintLimit: 1, undoLimit: 1,   targetScore: 1600, stars: [1050, 1600, 2000], seed: 'mahjong-lv-09' }),
-  makeLevel({ id: 10, name: '扭转乾坤', rows: 10, cols: 8, wan: 5, tiao: 5, tong: 5, zi: 5, copies: 4, moveBudget: 22,  hintLimit: 1, undoLimit: 1,   targetScore: 1700, stars: [1150, 1700, 2100], seed: 'mahjong-lv-10' }),
-  makeLevel({ id: 11, name: '峰回路转', rows: 8,  cols: 11, wan: 6, tiao: 6, tong: 6, zi: 4, copies: 4, moveBudget: 20,  hintLimit: 0, undoLimit: 0,   targetScore: 1800, stars: [1250, 1800, 2200], seed: 'mahjong-lv-11' }),
-  makeLevel({ id: 12, name: '登峰造极', rows: 8,  cols: 12, wan: 6, tiao: 6, tong: 6, zi: 6, copies: 4, moveBudget: 18,  hintLimit: 0, undoLimit: 0,   targetScore: 2000, stars: [1400, 2000, 2400], seed: 'mahjong-lv-12' }),
+  makeLevel({ id: 1,  name: '初来乍到', rows: 5, cols: 10, wan: 9, tiao: 9, tong: 7, zi: 0, copies: 2, moveBudget: null, hintLimit: 5, undoLimit: null, stars: [2500, 2800, 3500], seed: 'mahjong-lv-01' }),
+  makeLevel({ id: 2,  name: '渐入佳境', rows: 5, cols: 10, wan: 9, tiao: 9, tong: 7, zi: 0, copies: 2, moveBudget: 40,  hintLimit: 3, undoLimit: null, stars: [2500, 3200, 4000], seed: 'mahjong-lv-02' }),
+  makeLevel({ id: 3,  name: '小试牛刀', rows: 6, cols: 10, wan: 8, tiao: 8, tong: 8, zi: 6, copies: 2, moveBudget: 38,  hintLimit: 3, undoLimit: 4,   stars: [3000, 4000, 5100], seed: 'mahjong-lv-03' }),
+  makeLevel({ id: 4,  name: '更上层楼', rows: 6, cols: 9,  wan: 8, tiao: 8, tong: 8, zi: 3, copies: 2, moveBudget: 35,  hintLimit: 2, undoLimit: 3,   stars: [2700, 3600, 4400], seed: 'mahjong-lv-04' }),
+  makeLevel({ id: 5,  name: '举步维艰', rows: 7, cols: 8,  wan: 7, tiao: 7, tong: 7, zi: 7, copies: 2, moveBudget: 32,  hintLimit: 2, undoLimit: 3,   stars: [2800, 3500, 4500], seed: 'mahjong-lv-05' }),
+  makeLevel({ id: 6,  name: '铁锁横江', rows: 7, cols: 8,  wan: 7, tiao: 7, tong: 7, zi: 7, copies: 2, moveBudget: 30,  hintLimit: 2, undoLimit: 2,   stars: [2800, 3600, 4500], seed: 'mahjong-lv-06' }),
+  makeLevel({ id: 7,  name: '步步惊心', rows: 8, cols: 8,  wan: 9, tiao: 9, tong: 7, zi: 7, copies: 2, moveBudget: 28,  hintLimit: 1, undoLimit: 2,   stars: [3200, 4000, 5100], seed: 'mahjong-lv-07' }),
+  makeLevel({ id: 8,  name: '决胜千里', rows: 8, cols: 7,  wan: 7, tiao: 7, tong: 7, zi: 7, copies: 2, moveBudget: 26,  hintLimit: 1, undoLimit: 1,   stars: [2800, 3600, 4600], seed: 'mahjong-lv-08' }),
+  makeLevel({ id: 9,  name: '柳暗花明', rows: 9, cols: 8,  wan: 5, tiao: 5, tong: 5, zi: 3, copies: 4, moveBudget: 24,  hintLimit: 1, undoLimit: 1,   stars: [3600, 5200, 6500], seed: 'mahjong-lv-09' }),
+  makeLevel({ id: 10, name: '扭转乾坤', rows: 10, cols: 8, wan: 5, tiao: 5, tong: 5, zi: 5, copies: 4, moveBudget: 22,  hintLimit: 1, undoLimit: 1,   stars: [4000, 6000, 8000], seed: 'mahjong-lv-10' }),
+  makeLevel({ id: 11, name: '峰回路转', rows: 8,  cols: 11, wan: 6, tiao: 6, tong: 6, zi: 4, copies: 4, moveBudget: 20,  hintLimit: 0, undoLimit: 0,   stars: [4400, 8600, 11000], seed: 'mahjong-lv-11' }),
+  makeLevel({ id: 12, name: '登峰造极', rows: 8,  cols: 12, wan: 6, tiao: 6, tong: 6, zi: 6, copies: 4, moveBudget: 18,  hintLimit: 0, undoLimit: 0,   stars: [4800, 10000, 12500], seed: 'mahjong-lv-12' }),
 ]);
 
 const LEVEL_COUNT = LEVELS.length;

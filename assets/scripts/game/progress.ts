@@ -1,6 +1,7 @@
 import { MAX_UNDO_STEPS } from '../core/constants';
 import { createTile, TILE_TYPES } from '../core/tileDefinitions';
-import { recordEvent } from '../systems/achievements';
+import { Achievement, loadAchievements, recordEvent } from '../systems/achievements';
+import { ItemId, grantItems, saveItems } from '../systems/items';
 import { LEVELS, isUnlocked, loadProgress, recordLevelResult, saveProgress } from '../systems/levels';
 import { isValidMode, ModeId } from '../systems/modes';
 import { createScore, recordScore } from '../systems/score';
@@ -92,23 +93,52 @@ export function resume(): Session | null {
   } catch { return null; }
 }
 
-// 同一次结算可能在动画结束、切后台和重绘时被请求多次。
-const settled = new WeakSet<Session>();
+const LEVEL_REWARDS: readonly ItemId[] = ['hint', 'undo', 'reshuffle', 'hammer'];
+export const DAILY_REWARD = 'reshuffle';
+
+export function levelReward(id: number): ItemId {
+  return LEVEL_REWARDS[(id - 1) % LEVEL_REWARDS.length];
+}
+
+export interface Recap {
+  isNewBest: boolean;
+  achievements: string[];
+  reward: ItemId | null;
+}
+
+// 重绘结算界面时复用本局的首通信息，不重新写入分数、成就或库存。
+const recaps = new WeakMap<Session, Recap>();
+
+export function getRecap(session: Session) {
+  return recaps.get(session);
+}
 
 export function finish(session: Session) {
-  if (session.status === 'playing' || session.status === 'stuck' || settled.has(session)) return;
-  settled.add(session);
+  if (session.status === 'playing' || session.status === 'stuck' || recaps.has(session)) return;
+  const recap: Recap = {isNewBest: false, achievements: [], reward: null};
+  recaps.set(session, recap);
+  const notify = (achievement: Achievement) => recap.achievements.push(achievement.name);
   removeRecord(SAVE);
   const result = session.result();
   const stats = recordGameResult(result);
-  recordEvent({event: 'chain', maxChain: session.turn.score.maxChain}, stats);
+  recordEvent({event: 'chain', maxChain: session.turn.score.maxChain}, stats, notify);
   if (!result.won) return;
-  recordScore(result);
-  recordEvent({event: 'victory', ...result, isDaily: !!session.dailyDate, dailyDate: session.dailyDate}, stats);
+  recap.isNewBest = recordScore(result).isNewBest;
+  // 沿用既有的星级和每日连续通关记录。跨日续玩按开局日期算，重玩或回退日期不补发。
+  const date = session.dailyDate;
+  const previousDaily = date && loadAchievements().daily?.lastDate;
+  recordEvent({event: 'victory', ...result, isDaily: !!date, dailyDate: date}, stats, notify);
   if (session.level) {
     const id = session.level.id;
-    const progress = saveProgress(recordLevelResult(loadProgress(), id, result.stars));
+    const previous = loadProgress();
+    const progress = saveProgress(recordLevelResult(previous, id, result.stars));
+    if (!previous.stars[id] && progress.stars[id]) recap.reward = levelReward(id);
     recordEvent({event: 'level', levelId: id, starsCount: result.stars,
-      allLevelsDone: LEVELS.every(l => progress.stars[l.id] > 0)}, stats);
+      allLevelsDone: LEVELS.every(l => progress.stars[l.id] > 0)}, stats, notify);
+  } else if (date && previousDaily !== date && loadAchievements().daily?.lastDate === date) {
+    recap.reward = DAILY_REWARD;
+  }
+  if (recap.reward) {
+    session.stock = saveItems(grantItems(session.stock, {[recap.reward]: 1}));
   }
 }

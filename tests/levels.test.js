@@ -1,4 +1,5 @@
 import { useMemoryStorage } from './memoryStorage';
+import { BASE_PER_PAIR } from '../assets/scripts/systems/score';
 import { LEVELS, LEVEL_COUNT, getLevel, hasLevel, defaultProgress, loadProgress, saveProgress, isUnlocked, recordLevelResult, levelStarThresholds, makeLevel, pickTypes } from '../assets/scripts/systems/levels';
 
 const storage = useMemoryStorage();
@@ -30,6 +31,16 @@ describe('levels', () => {
     test('每个关卡 copies 为偶数（保证成对可配）', () => {
       for (const lv of LEVELS) {
         expect(lv.copies % 2).toBe(0);
+      }
+    });
+
+    test('清盘基础分保底一星，目标分对应二星，三星鼓励更高得分', () => {
+      for (const level of LEVELS) {
+        const [one, two, three] = level.stars;
+        expect(one).toBe(level.rows * level.cols / 2 * BASE_PER_PAIR);
+        expect(one).toBeLessThan(two);
+        expect(two).toBe(level.targetScore);
+        expect(two).toBeLessThan(three);
       }
     });
 

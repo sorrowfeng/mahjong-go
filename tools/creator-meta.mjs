@@ -97,12 +97,17 @@ scan('assets');
 if (checkOnly) {
   assert(assets.get('assets/resources').userData.isBundle);
   const tracks = Array.from({ length: 9 }, (_, i) => 'track' + i);
-  for (const name of [...tracks, 'tap', 'miss', 'match0', 'match1', 'match2', 'match3', 'win']) {
+  for (const name of [...tracks, 'tap', 'miss', 'match0', 'match1', 'match2', 'match3', 'win',
+    'deal', 'tile', 'slide', 'undo', 'shuffle', 'hint', 'hammer', 'tick']) {
     const file = 'assets/resources/audio/' + name + '.mp3';
     assert.equal(assets.get(file)?.importer, 'audio-clip', file);
   }
+  for (const key of ['lake', 'title', 'ivory', 'honey']) {
+    const file = 'assets/resources/art/' + key + '.png';
+    assert.equal(assets.get(file)?.importer, 'image', file);
+  }
   for (const [path, asset] of assets) {
-    if (!path.startsWith('assets/resources/tiles/') || !path.endsWith('.png')) continue;
+    if (!path.startsWith('assets/resources/') || !path.endsWith('.png')) continue;
     const frame = asset.subMetas.f9941;
     assert.equal(frame?.name, 'spriteFrame', path);
     assert.equal(asset.userData.redirect, asset.subMetas['6c48a'].uuid, path);

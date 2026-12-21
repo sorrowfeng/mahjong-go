@@ -1,15 +1,15 @@
 import { useMemoryStorage } from './memoryStorage';
 import { Session } from '../assets/scripts/game/Session';
 import { layout, motion } from '../assets/scripts/game/gesture';
-import { begin, finish, resume, save } from '../assets/scripts/game/progress';
+import { begin, finish, getRecap, resume, save } from '../assets/scripts/game/progress';
 import { DIR, MAX_UNDO_STEPS } from '../assets/scripts/core/constants';
 import { findAllPairs } from '../assets/scripts/core/gameLogic';
 import { findHint } from '../assets/scripts/core/hintSystem';
 import { createTile } from '../assets/scripts/core/tileDefinitions';
 import { mulberry32 } from '../assets/scripts/systems/modes';
 import { loadItems, saveItems } from '../assets/scripts/systems/items';
-import { loadProgress } from '../assets/scripts/systems/levels';
-import { loadAchievements } from '../assets/scripts/systems/achievements';
+import { loadProgress, saveProgress } from '../assets/scripts/systems/levels';
+import { loadAchievements, saveAchievements } from '../assets/scripts/systems/achievements';
 import { getBestScore } from '../assets/scripts/systems/score';
 import { loadStats } from '../assets/scripts/systems/stats';
 
@@ -190,6 +190,7 @@ describe('结算与持久化', () => {
     expect(game.reshuffle()).toBe(false);
     finish(game);
     finish(game);
+    expect(getRecap(game)).toEqual({isNewBest: false, achievements: [], reward: null});
     save(game);
     expect(resume()).toBeNull();
     expect(loadStats()).toMatchObject({gamesStarted: 1, victories: 0, totalPairs: 1});
@@ -252,6 +253,7 @@ describe('结算与持久化', () => {
     let game = begin('classic', 1);
     expect(game.title).toContain('初来乍到');
     finish(game);
+    expect(getRecap(game)).toBeUndefined();
     expect(resume().board).toEqual(game.board);
     for (let i = 0; i < 50 && game.status !== 'won'; i++) {
       if (game.status === 'stuck') {
@@ -271,7 +273,14 @@ describe('结算与持久化', () => {
     expect(game.status).toBe('won');
     expect(game.result()).toMatchObject({won: true, stars: 3, pairs: 25, mode: 'level-1'});
     finish(game);
+    const recap = getRecap(game);
     finish(game);
+    expect(getRecap(game)).toBe(recap);
+    expect(recap).toEqual({
+      isNewBest: true, reward: 'hint',
+      achievements: expect.arrayContaining(['初露锋芒', '完美主义者', '无懈可击']),
+    });
+    expect(loadItems().hint).toBe(6);
     expect(resume()).toBeNull();
     expect(getBestScore('level-1').total).toBe(game.result().total);
     expect(loadStats()).toMatchObject({gamesStarted: 1, victories: 1, totalPairs: 25});
@@ -280,6 +289,51 @@ describe('结算与持久化', () => {
       first_victory: true, level_3star: true, clean_win: true,
     });
     expect(begin('classic', 2).level.id).toBe(2);
+  });
+
+  test('已有星级的旧进度重玩可刷新成绩，首通奖励和成就不会重复发放', () => {
+    saveProgress({unlocked: 2, stars: {1: 1}});
+    const initial = loadItems();
+    for (const points of [5000, 6000, 6000, 2400]) {
+      const game = begin('classic', 1);
+      game.turn.board = withBoard([[1, 1]]).board;
+      game.turn.score.total = points;
+      playStep(game);
+      const previous = getBestScore('level-1');
+      finish(game);
+      const recap = getRecap(game);
+      expect(recap.reward).toBeNull();
+      expect(recap.isNewBest).toBe(!previous || game.result().total > previous.total);
+      if (previous) expect(recap.achievements).toEqual([]);
+      expect(loadItems()).toEqual(initial);
+      expect(loadProgress()).toEqual({unlocked: 2, stars: {1: 3}});
+    }
+  });
+
+  test('每日题奖励按开局日期发放，同日重玩、旧记录和日期回退都不会重领', () => {
+    saveAchievements({unlocked: {}, notified: {}, daily: {lastDate: '2026-12-16', streak: 1}});
+    for (const [day, expected] of [[16, null], [17, 'reshuffle'], [17, null], [16, null], [18, 'reshuffle']]) {
+      const game = new Session('daily', undefined, new Date(2026, 11, day, 12));
+      save(game);
+      const restored = resume();
+      restored.turn.board = withBoard([[1, 1]]).board;
+      playStep(restored);
+      finish(restored);
+      finish(restored);
+      expect(getRecap(restored).reward).toBe(expected);
+    }
+    expect(loadItems().reshuffle).toBe(5);
+    expect(loadAchievements().daily).toEqual({lastDate: '2026-12-18', streak: 3});
+  });
+
+  test('普通模式完成后显示成绩和新成就，不发首通道具', () => {
+    const game = withBoard([[1, 1]]);
+    const stock = game.stock;
+    playStep(game);
+    finish(game);
+    expect(getRecap(game)).toMatchObject({isNewBest: true, reward: null});
+    expect(getRecap(game).achievements).toContain('初露锋芒');
+    expect(loadItems()).toEqual(stock);
   });
 
   test.each([

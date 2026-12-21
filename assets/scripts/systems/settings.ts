@@ -2,7 +2,7 @@ import { isRecord, readRecord, removeRecord, saveRecord } from './storage';
 
 export const SETTINGS_KEY = 'mahjong-settings-v1';
 export const THEMES = [
-  { id: 'default', name: '木韵' },
+  { id: 'default', name: '青玉' },
   { id: 'dark', name: '暗夜' },
   { id: 'fresh', name: '清新' },
   { id: 'sunset', name: '暮色' },

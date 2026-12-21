@@ -1,196 +1,355 @@
-import { Color, Graphics, Node } from 'cc';
+import { Graphics, Node, tween } from 'cc';
 import { createTile } from '../core/tileDefinitions';
-import { Session } from '../game/Session';
+import type { Session } from '../game/Session';
+import { DAILY_REWARD, getRecap, levelReward } from '../game/progress';
 import { LEVELS, loadProgress } from '../systems/levels';
 import { MODES, MODE_IDS, ModeId, dateSeed } from '../systems/modes';
 import { ACHIEVEMENTS, isUnlocked, loadAchievements } from '../systems/achievements';
 import { buildStatRows, loadStats } from '../systems/stats';
+import { ITEM_META, TOOLBAR, loadItems } from '../systems/items';
+import { getBestScore } from '../systems/score';
 import { Settings, THEMES } from '../systems/settings';
-import { Palette, box, button, cream, gold, label, node, tileNode } from './kit';
+import { Palette, box, button, control, cinnabar, cream, icon, ink, label, muted, node, palettes, picture, pine, tileNode } from './kit';
+import { appear, frame } from './Scenery';
+import { practice } from './Practice';
 
 type Action = () => void;
 type Option = [string, Action];
+const washed = '#3557470d';
+const clock = (seconds: number) => String(Math.floor(seconds / 60)).padStart(2, '0') + ':' +
+  String(Math.floor(seconds % 60)).padStart(2, '0');
+const totalStars = (stars: Record<number, number>) => Object.values(stars).reduce((sum, n) => sum + n, 0);
 
-// 桌面版在 1800×1145 的设计区域内排版，竖屏版保留单列布局。
+function stars(parent: Node, count: number, x: number, y: number, size: number, animate = false) {
+  for (let i = 0; i < 3; i++) {
+    const star = icon(parent, 'star', x + (i - 1) * size * 1.18, y + (animate && i === 1 ? 12 : 0),
+      size, i < count ? '#bd8434' : '#d8dbce');
+    if (animate && i < count) {
+      const scale = star.scale.clone();
+      star.setScale(.01, .01, 1);
+      tween(star).delay(.12 * i + .08).to(.29, {scale}, {easing: 'backOut'}).start();
+    }
+  }
+}
+
 export class Menu {
-  constructor(private root: Node, private theme: Palette, private tap: Action, private desktop = false) {}
+  constructor(private root: Node, private theme: Palette, private sound: (key: string) => void, private desktop = false) {}
 
-  private option(text: string, action: Action | null, y: number, primary = false, x = 0, w = 548,
-                 h = 96, size = 34) {
-    return button(this.root, this.theme, text, x, y, w, h, action && (() => {
-      this.tap();
-      action();
-    }), primary, size);
+  private tap(action: Action) {
+    return () => { this.sound('tap'); action(); };
   }
 
-  private heading(name: string, subtitle: string) {
-    label(this.root, name, 0, 477, 56, cream, 650, true);
-    label(this.root, subtitle, 0, 395, 26, gold);
+  private option(text: string, action: Action | null, y: number, primary = false, x = 0, w = 488,
+                 h = 93, size = 34) {
+    return button(this.root, this.theme, text, x, y, w, h, action && this.tap(action), primary, size);
+  }
+
+  private heading(name: string, subtitle: string, width = 1220) {
+    frame(this.root, this.desktop ? width : 708, 1050);
+    label(this.root, name, 0, 427, 54, ink, 546, true);
+    label(this.root, subtitle, 0, 351, 26, muted, this.desktop ? width - 100 : 597);
   }
 
   private back(action: Action) {
-    this.option('返回', action, -477, false, 0, 350, 84);
-  }
-
-  private desktopTrim() {
-    const g = node(this.root, 'CornerInlay', 1680, 1020).addComponent(Graphics);
-    g.strokeColor = new Color().fromHEX('#f7cd7899');
-    g.lineWidth = 3;
-    for (const x of [-1, 1]) {
-      for (const y of [-1, 1]) {
-        g.moveTo(x * 680, y * 502);
-        g.lineTo(x * 795, y * 502);
-        g.lineTo(x * 795, y * 465);
-        g.lineTo(x * 832, y * 465);
-        g.lineTo(x * 832, y * 350);
-        g.stroke();
-        box(g, 16, 16, 3, gold, x * 820, y * 490);
-      }
-    }
+    this.option('返  回', action, -433, false, 0, 278, 82, 30);
   }
 
   home(session: Session | null, actions: {
-    play: Action; classic: Action; levels: Action; modes: Action; rules: Action; records: Action; settings: Action;
+    play: Action; levels: Action; modes: Action; daily: Action; rules: Action; records: Action; settings: Action;
   }) {
-    if (this.desktop) this.desktopTrim();
-    const titleX = this.desktop ? -395 : 0;
-    const art = node(this.root, 'Hand', 500, 340, titleX, this.desktop ? 129 : 353);
-    if (this.desktop) art.setScale(1.32, 1.32, 1);
-    const g = art.addComponent(Graphics);
-    for (const sign of [-1, 1]) {
-      for (let j = 0; j < 3; j++) {
-        const x = sign * (253 + j * 22);
-        const y = 44 - j * 23;
-        g.fillColor = new Color().fromHEX(gold);
-        g.moveTo(x - 7, y); g.lineTo(x, y + 15); g.lineTo(x + 7, y); g.lineTo(x, y - 15);
-        g.close(); g.fill();
-      }
+    const wide = this.desktop;
+    const progress = loadProgress();
+    const daily = loadAchievements().daily;
+    const today = dateSeed();
+    const count = totalStars(progress.stars);
+    const title = node(this.root, 'Wordmark', 732, 244, wide ? -395 : 0, wide ? 234 : 415);
+    if (!picture(title, 'title', 0, 0, wide ? 706 : 514))
+      label(title, '麻将消消乐', 0, 0, wide ? 102 : 79, ink, wide ? 716 : 548);
+    appear(title, 0, 9);
+
+    // 大厅和牌桌用同一套牌面。牌组静置，避免分散注意力。
+    const x = wide ? 454 : 0;
+    const rack = node(this.root, 'Hand', 320, 170, x, wide ? 324 : 217);
+    const unit = wide ? 102 : 80;
+    for (const [id, side] of [[9, -1], [18, 1], [31, 0]]) {
+      const tile = node(rack, 'Piece', unit, unit * 1.27, side * unit * .98, side ? -9 : 5);
+      tile.angle = -side * 11;
+      box(tile.addComponent(Graphics), unit, unit * 1.27, unit * .1, '#32493d21', 0, -4);
+      tileNode(tile, createTile(id, id), unit, unit * 1.27);
     }
-    for (const [type, x, angle] of [[18, -131, 19], [9, 131, -19], [31, 0, 0]]) {
-      const face = tileNode(art, createTile(type, type), 156, 203);
-      face.node.setPosition(x, x ? 0 : 36);
-      face.node.angle = angle;
+    appear(rack, .04);
+    const y = wide ? 134 : 47;
+    const w = wide ? 510 : 542;
+    const main = this.option(session ? '继续游戏' : '开始游戏', actions.play, y, true, x, w, 118, 39);
+    const face = main.node.parent!;
+    main.node.setPosition(19, session ? 19 : 1);
+    icon(face, 'play', -88, session ? 19 : 1, 31, cream);
+    if (session) {
+      const remaining = session.board.width * session.board.height - session.turn.score.pairs * 2;
+      label(face, session.title + '   ·   余 ' + remaining + ' 张', 0, -28, 23, '#e2ece3', w - 65);
     }
-    if (this.desktop) {
-      label(this.root, '麻将消消乐', titleX, -152, 106, cream, 710, true);
-      label(this.root, '点击配对，拖动连消', titleX, -265, 35, gold);
-      const x = 417;
-      const y = session ? 177 : 163;
-      if (session) {
-        label(this.root, session.title + '   ·   已走 ' + session.turn.moves + ' 步', x, 309, 30, gold);
-      }
-      this.option(session ? '继续对局' : '开始游戏', actions.play, y, true, x, 614, 126, 46);
-      this.option('关卡挑战', actions.levels, y - 148, false, x - 160, 294, 106, 36);
-      this.option('更多模式', actions.modes, y - 148, false, x + 160, 294, 106, 36);
-      if (session) this.option('新开经典局', actions.classic, -102, false, x, 614, 98, 33);
-      const bottom = session ? -263 : -155;
-      this.option('玩法', actions.rules, bottom, false, x - 212, 190, 88, 31);
-      this.option('战绩', actions.records, bottom, false, x, 190, 88, 31);
-      this.option('设置', actions.settings, bottom, false, x + 212, 190, 88, 31);
-      return;
-    }
-    label(this.root, '麻将消消乐', 0, 141, 81, cream, 690, true);
-    label(this.root, session ? session.title + '   ·   已走 ' + session.turn.moves + ' 步' : '点按配对，拖动连消', 0, 47, 29, gold);
-    this.option(session ? '继续对局' : '开始游戏', actions.play, -75, true, 0, 560, 114, 40);
-    this.option('关卡挑战', actions.levels, -221, false, -145, 270);
-    this.option('更多模式', actions.modes, -221, false, 145, 270);
-    if (session) this.option('新开经典局', actions.classic, -341, false, 0, 560, 82, 30);
-    const y = session ? -476 : -374;
-    this.option('玩法', actions.rules, y, false, -193, 173, 80, 29);
-    this.option('战绩', actions.records, y, false, 0, 173, 80, 29);
-    this.option('设置', actions.settings, y, false, 193, 173, 80, 29);
+    appear(face.parent!, .07);
+
+    const options: [string, string, string, Action][] = [
+      ['levels', '关卡挑战', count === 36 ? '满星通关' : '第 ' + progress.unlocked + ' 关  ·  ' + count + ' 星', actions.levels],
+      ['daily', '每日挑战', session?.dailyDate === today ? '继续今日牌局' :
+        daily?.lastDate === today ? '今日已完成' : today.slice(5).replace('-', ' 月 ') + ' 日', actions.daily],
+      ['modes', '更多模式', '经典 · 限时 · 步数', actions.modes],
+    ];
+    const list = node(this.root, 'PlayOptions', w, 344, x, y - 245);
+    const rules = list.addComponent(Graphics);
+    options.forEach(([glyph, name, detail, run], i) => {
+      const cy = 112 - i * 112;
+      const row = control(list, name, 0, cy, w, 105, this.tap(run));
+      icon(row, glyph, -220, 0, 39, pine);
+      label(row, name, -109, 0, 33, ink, 161);
+      label(row, detail, 100, 0, 23, muted, 194);
+      icon(row, 'next', 224, 0, 24, muted);
+      box(rules, w - 22, 1.6, .8, '#34564b37', 0, cy - 56);
+    });
+    appear(list, .11);
+
+    const quick: [string, string, Action][] = [
+      ['book', '玩法', actions.rules], ['trophy', '战绩', actions.records], ['settings', '设置', actions.settings],
+    ];
+    const footer = node(this.root, 'Shortcuts', w, 84, x, y - 498);
+    quick.forEach(([glyph, name, run], i) => {
+      const item = control(footer, name, (i - 1) * 184, 0, 156, 84, this.tap(run));
+      icon(item, glyph, -40, 0, 34, pine);
+      label(item, name, 22, 0, 26, ink, 75);
+    });
+    appear(footer, .16);
   }
 
   modes(play: (id: ModeId) => void, back: Action) {
-    this.heading('选择模式', '每日挑战  ·  ' + dateSeed());
+    this.heading('选择模式', '选择一种节奏，清空 136 张牌');
+    const wide = this.desktop;
     MODE_IDS.forEach((id, i) => {
-      const x = this.desktop ? (i % 2 ? 232 : -232) : 0;
-      const y = this.desktop ? 192 - Math.floor(i / 2) * 202 : 272 - i * 125;
-      this.option(MODES[id].name, () => play(id), y, id === 'daily', x,
-        this.desktop ? 424 : 548, this.desktop ? 134 : 96);
+      const mode = MODES[id];
+      const x = wide ? (i % 2 ? 270 : -270) : 0;
+      const y = wide ? 187 - Math.floor(i / 2) * 191 : 240 - i * 106;
+      const best = getBestScore(id);
+      const detail = best ? '最佳 ' + best.total + ' 分' : id === 'daily' ? '每日首胜送洗牌卡'
+        : mode.timeBudget ? '剩余每秒加 2 分' : mode.moveBudget ? '剩余每步加 10 分' : '不限时 · 不限步数';
+      const name = mode.moveBudget ? mode.moveBudget + ' 步挑战' : id === 'classic' ? '经典模式' : mode.name;
+      const l = this.option(name, () => play(id), y, false, x, wide ? 505 : 582, wide ? 157 : 92, wide ? 38 : 30);
+      l.node.setPosition(wide ? 35 : -94, wide ? 26 : 2);
+      const f = l.node.parent!;
+      icon(f, id === 'daily' ? 'daily' : mode.timeBudget ? 'clock' : mode.moveBudget ? 'levels' : 'play',
+        wide ? -167 : -225, 2, wide ? 56 : 39, pine);
+      label(f, detail, wide ? 35 : 129, wide ? -28 : 2, wide ? 27 : 22, muted, wide ? 324 : 196);
     });
     this.back(back);
   }
 
   levels(play: (id: number) => void, back: Action) {
     const progress = loadProgress();
-    this.heading('关卡挑战', '已解锁  ' + progress.unlocked + ' / ' + LEVELS.length);
+    const wide = this.desktop;
+    this.heading('关卡挑战', '已解锁  ' + progress.unlocked + ' / 12      ·      已收集  ' + totalStars(progress.stars) + ' / 36  星', 1440);
     LEVELS.forEach((level, i) => {
       const open = level.id <= progress.unlocked;
-      const x = this.desktop ? (i % 4 - 1.5) * 312 : (i % 3 - 1) * 221;
-      const y = this.desktop ? 239 - Math.floor(i / 4) * 223 : 243 - Math.floor(i / 3) * 176;
-      this.option(String(level.id).padStart(2, '0') + '  ' + (open ? level.name : '未解锁'),
-        open ? () => play(level.id) : null, y, level.id === progress.unlocked, x,
-        this.desktop ? 278 : 202, 99, this.desktop ? 32 : 27);
-      if (open) {
-        const stars = progress.stars[level.id] ?? 0;
-        label(this.root, stars ? '★'.repeat(stars) : '未通关', x, y - 82, 23, gold, 210);
-      }
+      const starCount = progress.stars[level.id] || 0;
+      const current = open && !starCount;
+      const x = wide ? (i % 4 - 1.5) * 323 : (i % 3 - 1) * 210;
+      const y = wide ? 197 - Math.floor(i / 4) * 210 : 219 - Math.floor(i / 3) * 155;
+      const w = wide ? 298 : 192, h = wide ? 181 : 138;
+      const face = control(this.root, 'Level' + level.id, x, y, w, h, open ? this.tap(() => play(level.id)) : null);
+      const g = face.addComponent(Graphics);
+      box(g, w, h, 26, current ? '#dceae0' : open ? '#fffdf7' : washed);
+      box(g, w - 2, h - 2, 25, current ? pine : open ? '#58776374' : '#52685f1c', 0, 0, 2);
+      const color = open ? ink : '#76827c';
+      const text = String(level.id).padStart(2, '0');
+      label(face, text, 0, wide ? 53 : 39, wide ? 29 : 23, open ? pine : color, 96, true);
+      label(face, level.name, 0, wide ? 5 : 0, wide ? 35 : 29, color, w - 12, true);
+      const row = wide ? -49 : -40;
+      if (!open) icon(face, 'lock', 0, row, wide ? 31 : 27, color);
+      else if (starCount) stars(face, starCount, 0, row, wide ? 38 : 30);
+      else label(face, '开始挑战', 0, row, wide ? 25 : 22, cinnabar, 170);
     });
     this.back(back);
   }
 
-  records(showAchievements: Action, back: Action) {
-    this.heading('我的战绩', '本机记录');
-    buildStatRows(loadStats()).forEach(([name, value], i) => {
-      label(this.root, name, -153, 290 - i * 77, 31, this.theme.pale, 305);
-      label(this.root, value, 153, 290 - i * 77, 32, cream, 305, true);
+  level(id: number, play: Action, back: Action) {
+    const lv = LEVELS[id - 1];
+    const best = getBestScore('level-' + id);
+    const score = loadProgress().stars[id] || 0;
+    frame(this.root, this.desktop ? 901 : 704, 968);
+    label(this.root, '第 ' + id + ' 关', 0, 397, 30, cinnabar);
+    label(this.root, lv.name, 0, 311, 65, ink, 470, true);
+    label(this.root, lv.cols * lv.rows + ' 张牌    ·    ' + (lv.moveBudget ? '限 ' + lv.moveBudget + ' 步' : '不限步数') +
+      '    ·    ' + (lv.hintLimit ? '免费提示 ' + lv.hintLimit + ' 次' : '无免费提示'), 0, 218, 27, muted, 605);
+    lv.stars?.forEach((target, i) => {
+      const y = 118 - i * 79;
+      stars(this.root, i + 1, -164, y, 39);
+      label(this.root, i ? target + ' 分' : '清空牌桌', 111, y, 31, score > i ? cinnabar : ink, 229, true);
+      if (score > i) icon(this.root, 'check', 265, y, 33, pine);
     });
-    this.option('查看成就', showAchievements, -338, true, 0, 410, 89);
+    label(this.root, score ? '个人最佳  ' + (best ? best.total + ' 分' : score + ' 星') :
+      '首次通关奖励   ' + ITEM_META[levelReward(id)].name + ' × 1', 0, -153, 29, cinnabar);
+    this.option(score ? '再次挑战' : '开始挑战', play, -267, true, 0, 466, 99, 37);
+    this.option('返回选关', back, -388, false, 0, 340, 76, 28);
+  }
+
+  records(showAchievements: Action, back: Action) {
+    const stats = loadStats();
+    const unlocks = loadAchievements();
+    const amount = ACHIEVEMENTS.filter(a => isUnlocked(unlocks, a.id)).length;
+    this.heading('我的战绩', '累计星级  ' + totalStars(loadProgress().stars) + ' / 36     ·     最近连续通关  ' +
+      (unlocks.daily?.streak ?? 0) + ' 天');
+    const wide = this.desktop;
+    buildStatRows(stats).forEach(([name, value], i) => {
+      const x = (i % 2 - .5) * (wide ? 530 : 300), y = 220 - Math.floor(i / 2) * 135;
+      const metric = node(this.root, 'Metric', 300, 118, x, y);
+      box(metric.addComponent(Graphics), wide ? 500 : 282, 117, 19, washed);
+      label(metric, name, 0, 26, 25, muted, 256);
+      label(metric, value, 0, -21, 38, i < 2 ? cinnabar : ink, 259, true);
+    });
+    this.option('查看成就    ' + amount + ' / ' + ACHIEVEMENTS.length, showAchievements, -319, true, 0, 424, 84, 30);
     this.back(back);
   }
 
   achievements(back: Action) {
     const acc = loadAchievements();
-    this.heading('成就', '已获得  ' + ACHIEVEMENTS.filter(a => isUnlocked(acc, a.id)).length + ' / ' + ACHIEVEMENTS.length);
+    this.heading('成就图鉴', '已获得  ' + ACHIEVEMENTS.filter(a => isUnlocked(acc, a.id)).length + ' / ' + ACHIEVEMENTS.length);
+    const wide = this.desktop;
     ACHIEVEMENTS.forEach((a, i) => {
       const done = isUnlocked(acc, a.id);
-      const y = 287 - i * 73;
-      label(this.root, (done ? '★ ' : '☆ ') + a.name, -203, y, 28, done ? gold : cream, 217, true);
-      label(this.root, a.desc, 118, y, 26, this.theme.pale, 409);
+      const x = wide ? (i % 2 - .5) * 534 : 0;
+      const y = wide ? 225 - Math.floor(i / 2) * 128 : 265 - i * 64;
+      const item = node(this.root, a.id, 502, 100, x, y);
+      const g = item.addComponent(Graphics);
+      box(g, wide ? 508 : 602, wide ? 108 : 58, 17, done ? '#e1ebe1' : washed);
+      icon(item, done ? 'trophy' : 'lock', wide ? -189 : -255, 0, wide ? 53 : 32, done ? cinnabar : '#8c9993');
+      label(item, a.name, wide ? 40 : -149, wide ? 20 : 0, wide ? 31 : 26, done ? pine : ink, 190, true);
+      label(item, a.desc, wide ? 40 : 104, wide ? -24 : 0, wide ? 24 : 23, muted, wide ? 360 : 334);
     });
     this.back(back);
   }
 
   settings(s: Settings, change: (values: Partial<Settings>) => void, back: Action) {
-    this.heading('设置', '偏好自动保存在本机');
-    const index = THEMES.findIndex(t => t.id === s.theme);
-    const volume = (n: number) => Math.round(n * 100) + '%';
-    const next = (n: number) => n >= 1 ? 0 : Math.min(1, (Math.floor(n * 4) + 1) / 4);
-    const options: [string, string, Partial<Settings>][] = [
-      ['牌桌主题', THEMES[index].name, {theme: THEMES[(index + 1) % THEMES.length].id}],
-      ['音乐', volume(s.bgmVolume), {bgmVolume: next(s.bgmVolume)}],
-      ['音效', volume(s.soundVolume), {soundVolume: next(s.soundVolume)}],
-      ['动画速度', s.animSpeed + ' 倍', {animSpeed: s.animSpeed >= 2 ? .5 : s.animSpeed * 2}],
-      ['文字牌面', s.colorBlind ? '开' : '关', {colorBlind: !s.colorBlind}],
-      ['左手模式', s.leftHanded ? '开' : '关', {leftHanded: !s.leftHanded}],
-    ];
-    options.forEach(([title, value, patch], i) =>
-      this.option(title + '     ' + value + '  ›', () => change(patch), 263 - i * 121));
+    const wide = this.desktop;
+    this.heading('游戏设置', '更改立即生效，偏好保存在本机');
+    const cx = wide ? 149 : 82, span = wide ? 700 : 432;
+    const heading = (i: number, name: string) => {
+      const y = 237 - 110 * i;
+      label(this.root, name, wide ? -378 : -231, y, wide ? 33 : 27, ink, wide ? 231 : 143, true);
+      return y;
+    };
+    const select = (i: number, title: string, values: string[], current: number, action: (index: number) => void) => {
+      const y = heading(i, title);
+      values.forEach((name, j) => {
+        const w = span / values.length;
+        const face = control(this.root, name, cx + (j - (values.length - 1) / 2) * w, y, w - 10, 69,
+          this.tap(() => { if (j !== current) action(j); }));
+        const g = face.addComponent(Graphics);
+        box(g, w - 10, 69, 18, current === j ? pine : washed);
+        if (i === 0) {
+          const swatch = palettes[THEMES[j].id];
+          box(g, 26, 26, 13, swatch.felt, wide ? -48 : 0, wide ? 0 : 19);
+          box(g, 26, 26, 13, '#fff6d8af', wide ? -48 : 0, wide ? 0 : 19, 2);
+        }
+        label(face, name, i === 0 && wide ? 22 : 0, i === 0 && !wide ? -13 : 0,
+          wide ? 28 : 24, current === j ? cream : ink, w - 24, current === j);
+      });
+    };
+    select(0, '牌桌主题', THEMES.map(t => t.name), THEMES.findIndex(t => t.id === s.theme), i => change({theme: THEMES[i].id}));
+    const audio = (i: number, title: string, key: 'soundVolume'|'bgmVolume') => {
+      const y = heading(i, title), value = Math.round(s[key] * 100);
+      const adjust = (by: number) => change({[key]: Math.max(0, Math.min(100, value + by)) / 100});
+      const side = span / 2 - 38;
+      this.option('−', () => adjust(-10), y, false, cx - side, 70, 66, 35);
+      this.option('+', () => adjust(10), y, false, cx + side, 70, 66, 35);
+      const bar = span - 290, x = cx - 53;
+      for (let j = 1; j <= 10; j++) {
+        const segment = control(this.root, title + j, x + (j - 5.5) * bar / 10, y, bar / 10, 70,
+          this.tap(() => change({[key]: j / 10})));
+        box(segment.addComponent(Graphics), bar / 10 - 4, 27, 4, j <= Math.round(value / 10) ? pine : '#d7e0d6');
+      }
+      label(this.root, value + '%', cx + side - 98, y, 26, ink, 97, true);
+    };
+    audio(1, '背景音乐', 'bgmVolume');
+    audio(2, '操作音效', 'soundVolume');
+    const speeds = [.5, 1, 2];
+    select(3, '动画速度', ['0.5 倍', '正常', '2 倍'], speeds.indexOf(s.animSpeed), i => change({animSpeed: speeds[i]}));
+    select(4, '牌面样式', ['图案', '大字'], Number(s.colorBlind), i => change({colorBlind: !!i}));
+    select(5, '工具顺序', ['右手', '左手'], Number(s.leftHanded), i => change({leftHanded: !!i}));
     this.back(back);
   }
 
-  rules(back: Action) {
-    this.heading('怎么玩', '清空牌桌即可通关');
-    const guide = [
-      ['点一下，消一对', '同行或同列的两张相同牌，中间没有其他牌，', '点击其中任意一张即可消除。'],
-      ['拖一拖，换个位置', '沿横向或纵向拖动，前方紧邻的牌会一起移动。', '松手没有形成新配对，牌会回到原位。'],
-      ['制造连锁', '拖动产生的新配对会依次消除。原本就能消的', '牌会保留，使用锤子可以一次消除更多配对。'],
-      ['卡住时', '提示会点亮一对牌或整组要移动的牌。', '按箭头从标记处拖动。无路可走时可免费洗牌。'],
-    ];
-    guide.forEach(([title, row1, row2], i) => {
-      const y = 279 - i * 184;
-      label(this.root, title, 0, y, 34, cream, 620, true);
-      label(this.root, row1, 0, y - 54, 27, this.theme.pale);
-      label(this.root, row2, 0, y - 95, 27, this.theme.pale);
+  rules(back: Action, tools: Action, progress: {lesson: number; completed: Set<number>}) {
+    this.heading('玩法练习', '');
+    practice(this.root, this.theme, this.desktop, this.sound, progress);
+    this.option('返  回', back, -433, false, -130, 236, 74, 28);
+    this.option('道具与计分', tools, -433, false, 130, 236, 74, 28);
+  }
+
+  tools(back: Action) {
+    this.heading('道具与计分', '关卡首通奖励道具，每日挑战首胜奖励洗牌卡');
+    const wide = this.desktop, stock = loadItems();
+    TOOLBAR.forEach(({id, glyph, key, description}, i) => {
+      const w = wide ? 1030 : 596;
+      const row = node(this.root, glyph, w, 118, 0, 232 - i * 136);
+      const g = row.addComponent(Graphics);
+      box(g, w, 118, 19, washed);
+      icon(row, glyph, wide ? -448 : -242, wide ? 0 : 25, wide ? 51 : 36, pine);
+      const y = wide ? 0 : 26;
+      label(row, ITEM_META[id].name, wide ? -346 : -163, y, 31, ink, 90, true);
+      if (wide) {
+        box(g, 43, 43, 10, '#27483f40', -251, 0, 2);
+        label(row, key, -251, 0, 24, muted, 39, true);
+      }
+      label(row, description, wide ? 76 : 0, wide ? 0 : -24, wide ? 27 : 24, muted, wide ? 533 : 541);
+      label(row, '库存  ' + stock[id], wide ? 422 : 193, y, 25, cinnabar, 142, true);
     });
-    this.back(back);
+    label(this.root, '提示和撤销优先使用本局免费次数', 0, -278, 26, muted, 581);
+    label(this.root, '每对 100 分，10 秒内再消可续连击，连锁另加分', 0, -331, 26, cinnabar, wide ? 830 : 594);
+    this.option('返回练习', back, -433, false, 0, 305, 82, 30);
   }
 
   choices(title: string, detail: string, options: Option[], caption = '') {
-    label(this.root, title, 0, 334, 62, cream, 665, true);
-    label(this.root, detail, 0, 219, 32, gold);
-    if (caption) label(this.root, caption, 0, 149, 30, this.theme.pale);
-    options.forEach(([text, run], i) => this.option(text, run, 9 - i * 133, i === 0));
+    const count = options.length;
+    const h = 366 + count * 121 + (caption ? 45 : 0);
+    const top = h / 2;
+    frame(this.root, this.desktop ? 830 : 696, h);
+    label(this.root, title, 0, top - 112, 53, ink, 576, true);
+    label(this.root, detail, 0, top - 211, 30, muted, this.desktop ? 716 : 597);
+    if (caption) label(this.root, caption, 0, top - 266, 26, cinnabar, 592);
+    options.forEach(([text, run], i) => this.option(text, run, -top + 142 + (count - i - 1) * 121, i === 0));
+  }
+
+  result(session: Session, actions: Option[]) {
+    const score = session.result(), recap = getRecap(session);
+    const title = score.won ? '清桌成功' : session.status === 'timeout' ? '时间到' : '步数用完';
+    frame(this.root, this.desktop ? 910 : 700, 1028);
+    label(this.root, session.title, 0, 427, 29, muted, 523);
+    label(this.root, title, 0, 342, 65, ink, 513, true);
+
+    if (score.won) stars(this.root, score.stars, 0, 225, 86, true);
+    else label(this.root, '还剩 ' + (session.board.width * session.board.height - score.pairs * 2) + ' 张牌', 0, 231, 32, muted);
+    label(this.root, score.total + ' 分', 0, 102, 74, cinnabar, 610, true);
+    const best = getBestScore(score.mode);
+    const high = recap?.isNewBest ? '新纪录' : best ? '最佳  ' + best.total + ' 分' : '本局得分';
+    label(this.root, high, 0, 26, 25, pine, 520, true);
+    const metrics = [clock(score.elapsed), score.moves + ' 步', '最高连击 × ' + score.maxCombo];
+    metrics.forEach((v, i) => label(this.root, v, (i - 1) * 207, -55, 28, ink, 197));
+    const reward = recap?.reward;
+    if (reward) {
+      const name = ITEM_META[reward].name;
+      const txt = (reward === DAILY_REWARD && session.dailyDate ? '每日首胜' : '关卡首通') + '   ' + name + ' × 1';
+      label(this.root, txt, 0, -139, 31, cinnabar, 560, true);
+    } else if (score.won && session.level && score.stars < 3) {
+      label(this.root, '距离下一颗星还差 ' + (session.level.stars![score.stars] - score.total) + ' 分', 0, -139, 28, cinnabar);
+    } else if (!score.won) {
+      label(this.root, '试着一次移动多张牌，触发连锁消除', 0, -139, 26, muted, 570);
+    }
+    if (recap?.achievements.length) {
+      const extra = recap.achievements.length - 2;
+      const text = recap.achievements.slice(0, 2).join('  ·  ') + (extra > 0 ? ' 等 ' + (extra + 2) + ' 项' : '');
+      label(this.root, '获得成就    ' + text, 0, -199, 26, pine, 606);
+    }
+    const [[primary, run], ...rest] = actions;
+    this.option(primary, run, -300, true, 0, 516, 99, 36);
+    rest.forEach(([text, action], i) => this.option(text, action, -413, false,
+      (i - (rest.length - 1) * .5) * 277, rest.length === 2 ? 254 : 359, 78, 28));
   }
 }
