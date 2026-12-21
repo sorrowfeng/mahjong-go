@@ -7,7 +7,6 @@ import { loadSettings, saveSettings } from './settings.js';
 import { Menu } from './menu.js';
 import { Table } from './table.js';
 import { palettes } from './kit.js';
-import { registerServiceWorker } from './sw-register.js';
 
 export class App {
   constructor(root, options = {}) {
@@ -50,7 +49,6 @@ export class App {
     window.addEventListener('resize', this.onResize);
     window.addEventListener('pagehide', this.onVisibility);
     document.addEventListener('visibilitychange', this.onVisibility);
-    registerServiceWorker();
     this.lastTime = performance.now();
     this.raf = requestAnimationFrame(this.loop);
   }

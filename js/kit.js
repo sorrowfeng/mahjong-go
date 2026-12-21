@@ -112,19 +112,10 @@ export function control(parent, name, x, y, w, h, run) {
   face.classList.add('face');
   if (!run) return face;
   hit.classList.add('action');
-  hit.setAttribute('role', 'button');
-  hit.setAttribute('aria-label', name);
-  hit.tabIndex = 0;
+  // 只响应指针点击；桌面端没有 Tab 聚焦控件或方向键/回车选取按钮的键盘导航。
   hit.addEventListener('click', ev => {
     ev.stopPropagation();
     run();
-  });
-  hit.addEventListener('keydown', ev => {
-    if (ev.key === 'Enter' || ev.key === ' ') {
-      ev.preventDefault();
-      ev.stopPropagation();
-      run();
-    }
   });
   return face;
 }

@@ -2,6 +2,8 @@
 
 一款以江南湖景为背景的水墨风单机消除游戏。Web 版使用原生 HTML、CSS 和 JavaScript，**完整复刻 `main` 分支 macOS 桌面端（Cocos Creator 3.8.8）的界面与玩法逻辑**：同一套大厅、关卡、模式、道具、成就、设置、玩法练习与结算页面，同一套牌面、音效和背景音乐，同一套存档字段与计分规则。两个版本使用独立存档（桌面端为 Cocos `sys.localStorage`，Web 端为浏览器 `localStorage`）。
 
+**Web 端只保留桌面端已有的界面与功能**：旧 Web 版独有的方向键选牌/键盘光标、Tab 键选取按钮、分享与成绩卡片、规则动画教程、程序化合成 BGM、无障碍播报、PWA 离线缓存与版本更新提示均已移除。
+
 ## 截图
 
 | 大厅 | 牌桌 |
@@ -65,7 +67,7 @@ python3 -m http.server 8080 --bind 127.0.0.1
 | H / U | 提示 / 撤销 |
 | R / B | 洗牌确认 / 切换锤子 |
 
-牌桌按钮和牌面标记也支持点击与触屏（Pointer Events）。设置支持四套牌桌配色、大字牌面、左右手工具顺序、三档动画速度和独立的音乐与音效音量。
+鼠标与触屏操作方式和桌面端一致；不提供方向键选牌、键盘光标或 Tab 键选取按钮。设置支持四套牌桌配色、大字牌面、左右手工具顺序、三档动画速度和独立的音乐与音效音量。
 
 ## 模式
 
@@ -113,10 +115,6 @@ python3 -m http.server 8080 --bind 127.0.0.1
 - 结算（清桌 / 超时 / 步数用尽）后清除对局存档，并写入统计、成就、进度、最佳分与奖励。
 - 玩法练习不读写任何正式存档；旧 Web 版（`mahjong-save-v2`）的存档不再读取。
 
-## PWA 离线
-
-使用 HTTPS 或本机地址访问并完成首次缓存后支持离线游玩：`manifest.webmanifest` 提供图标与独立窗口显示，`sw.js` 按项目子路径隔离缓存，预缓存页面、脚本、样式、牌图、原画、图标和全部音频；联网时对页面与脚本优先获取新版本，更新就绪后在页面底部提示刷新。
-
 ## 工程结构
 
 ```
@@ -136,18 +134,14 @@ python3 -m http.server 8080 --bind 127.0.0.1
 │   ├── practice.js             # 三节互动练习
 │   ├── table.js                # 牌桌交互与动画（对应 views/Table.ts）
 │   ├── sound.js                # 9 首 BGM 轮播 + 15 个音效
-│   ├── app.js                  # 舞台缩放、屏幕状态机、键盘/可见性/输入
-│   ├── main.js                 # 浏览器入口
-│   ├── sw-register.js          # Service Worker 注册与更新提示
-│   └── sw.js 位于根目录
+│   ├── app.js                  # 舞台缩放、屏幕状态机、桌面端快捷键/可见性/输入
+│   └── main.js                 # 浏览器入口
 ├── assets/
 │   ├── art/                    # lake / title / ivory / honey（与桌面端一致）
 │   ├── audio/                  # 9 首 BGM + 15 个音效（与桌面端一致）
 │   ├── images/tiles/           # 34 张牌面（与桌面端一致）
-│   ├── icon-*.png / screenshots
+│   ├── icon.ico / screenshots
 ├── tests/                      # Jest 逻辑 + DOM 交互测试
-├── manifest.webmanifest
-├── sw.js
 ├── deploy.js
 └── package.json
 ```
@@ -161,7 +155,7 @@ npm ci
 npm test
 ```
 
-Jest 在 jsdom 中运行 **20 个测试套件、317 个测试**，并对 `js/` 做覆盖率检查（全局行/语句 80%、函数 75%，核心逻辑模块 80%）。覆盖内容包括：
+Jest 在 jsdom 中运行 **20 个测试套件、318 个测试**，并对 `js/` 做覆盖率检查（全局行/语句 80%、函数 75%，核心逻辑模块 80%）。覆盖内容包括：
 
 - 牌型、棋盘、配对、移动、提示、连锁、重排等纯逻辑（自桌面端测试一对一移植）。
 - `Session` 的对局、撤销、死局、计分、道具、存档校验与恢复；`progress` 的结算、奖励与成就去重。
@@ -177,7 +171,7 @@ python3 -m http.server 8080 --bind 127.0.0.1
 # 打开 http://127.0.0.1:8080/
 ```
 
-修改 `sw.js` 预缓存列表中的文件或增加资源时，请同时更新 `sw.js` 的 `APP_SHELL`（以及需要时提升 `CACHE` 版本）。手动请求 GitHub Pages 重建远端已推送的 `codex/web`：
+手动请求 GitHub Pages 重建远端已推送的 `codex/web`：
 
 ```bash
 npm run deploy

@@ -6,7 +6,6 @@ module.exports = {
   collectCoverageFrom: [
     'js/**/*.js',
     '!js/main.js',
-    '!js/sw-register.js',
     '!js/sound.js',
   ],
   coverageThreshold: {

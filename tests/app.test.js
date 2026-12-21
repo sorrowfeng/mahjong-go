@@ -304,3 +304,26 @@ test('有存档时回大厅展示继续今日牌局，每日挑战沿用开局�
   jest.advanceTimersByTime(1000);
   expect(document.body.textContent).toContain('每日挑战 ·');
 });
+test('不包含键盘焦点选取和旧 Web 额外 UI：按钮不进入 Tab 顺序、回车/空格不激活，无播报区与更新提示', () => {
+  boot();
+  expect(document.getElementById('sr-live')).toBeNull();
+  expect(document.getElementById('toast-msg')).toBeNull();
+  expect(document.querySelector('link[rel="manifest"]')).toBeNull();
+  expect(document.querySelectorAll('[tabindex]')).toHaveLength(0);
+  expect(document.querySelectorAll('[role="button"]')).toHaveLength(0);
+  expect(document.querySelectorAll('button')).toHaveLength(0);
+  click('设置');
+  const night = hit('暗夜');
+  expect(night).toBeTruthy();
+  expect(night.hasAttribute('tabindex')).toBe(false);
+  expect(night.hasAttribute('role')).toBe(false);
+  night.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+  night.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true }));
+  expect(app.settings.theme).toBe('default');
+  expect(app.screen).toBe('settings');
+  for (const key of ['ArrowRight', 'ArrowDown', 'Tab', 'a']) {
+    window.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+  }
+  expect(app.screen).toBe('settings');
+  expect(app.settings.theme).toBe('default');
+});

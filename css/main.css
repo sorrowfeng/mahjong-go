@@ -115,11 +115,6 @@ body {
 
 .hit { -webkit-tap-highlight-color: transparent; }
 .hit.action { cursor: pointer; touch-action: manipulation; }
-.hit.action:focus-visible { outline: none; }
-.hit.action:focus-visible > .face {
-  outline: 2px solid #f5d18a;
-  outline-offset: 4px;
-}
 .face { transition: transform 0.095s ease-out; }
 .hit.action:hover > .face { transform: translate(-50%, -50%) scale(1.035); }
 .hit.action:active > .face { transform: translate(-50%, -50%) scale(0.958); }
@@ -305,38 +300,6 @@ body {
 /* ── 练习 ─────────────────────────────────────────────────── */
 .practice-panel { z-index: 1; }
 .practice-tray { touch-action: none; }
-
-/* ── 更新提示 ─────────────────────────────────────────────── */
-.toast {
-  position: absolute;
-  left: 50%;
-  bottom: 28px;
-  transform: translateX(-50%);
-  max-width: 86vw;
-  padding: 12px 24px;
-  border-radius: 999px;
-  background: #1f3f3ae8;
-  color: #fbfaf3;
-  font-size: 15px;
-  letter-spacing: 0.04em;
-  box-shadow: 0 10px 24px rgba(9, 25, 22, 0.28);
-  pointer-events: none;
-  z-index: 30;
-}
-.toast.hidden { display: none; }
-
-/* ── 读屏播报 ─────────────────────────────────────────────── */
-.sr-only {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  margin: -1px;
-  overflow: hidden;
-  clip: rect(0, 0, 0, 0);
-  white-space: nowrap;
-  border: 0;
-}
 
 @media (prefers-reduced-motion: reduce) {
   .n.appear-up, .tile.dealing, .icon.star-pop svg { animation-duration: 0.01ms !important; animation-delay: 0ms !important; }
