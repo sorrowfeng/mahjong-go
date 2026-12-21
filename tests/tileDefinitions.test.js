@@ -1,7 +1,9 @@
 // tests/tileDefinitions.test.js
 
-import { TILE_TYPE } from '../js/constants.js';
-import { generateDeck, shuffleDeck } from '../js/tileDefinitions.js';
+import { readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { TILE_TYPE } from '../js/constants';
+import { generateDeck, shuffleDeck } from '../js/tileDefinitions';
 
 
 describe('tileDefinitions', () => {
@@ -25,6 +27,14 @@ describe('tileDefinitions', () => {
         expect(tile).toHaveProperty('topChar');
         expect(tile).toHaveProperty('bottomChar');
       }
+    });
+
+    test('34 种牌面各自对应一张 assets/images/tiles 目录下的图片', () => {
+      const images = [...new Set(deck.map(t => t.image))].sort();
+      const resources = readdirSync(join(__dirname, '../assets/images/tiles'))
+        .filter(file => file.endsWith('.png')).map(file => 'assets/images/tiles/' + file).sort();
+      expect(images).toHaveLength(34);
+      expect(images).toEqual(resources);
     });
 
     test('all instanceIds are unique', () => {

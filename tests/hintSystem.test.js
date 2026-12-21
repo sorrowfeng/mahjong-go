@@ -1,11 +1,11 @@
 // tests/hintSystem.test.js
 
-import { DIR } from '../js/constants.js';
-import { generateDeck, shuffleDeck } from '../js/tileDefinitions.js';
-import { createBoardFromDeck, createEmptyBoard, setTile } from '../js/boardState.js';
-import { applySlide } from '../js/movementLogic.js';
-import { checkVictory, findAllPairs, resolveChainElimination, resolveNewPairChain } from '../js/gameLogic.js';
-import { findHint } from '../js/hintSystem.js';
+import { DIR } from '../js/constants';
+import { generateDeck, shuffleDeck } from '../js/tileDefinitions';
+import { createBoardFromDeck, createEmptyBoard, setTile } from '../js/boardState';
+import { applySlide } from '../js/movementLogic';
+import { checkVictory, findAllPairs, resolveChainElimination, resolveNewPairChain } from '../js/gameLogic';
+import { findHint } from '../js/hintSystem';
 
 
 function makeTile(tileTypeId, instanceId) {

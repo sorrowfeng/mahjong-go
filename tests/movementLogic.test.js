@@ -1,7 +1,7 @@
 // tests/movementLogic.test.js
 
-import { DIR, TILE_WIDTH, _applyTileSize } from '../js/constants.js';
-import { selectGroup, calcMaxSlide, applySlide, pixelsToCells, snapOffsetToGrid, clampDelta } from '../js/movementLogic.js';
+import { DIR } from '../js/constants';
+import { selectGroup, calcMaxSlide, applySlide, pixelsToCells, snapOffsetToGrid, clampDelta } from '../js/movementLogic';
 
 
 /** 创建一张测试用牌 */
@@ -245,20 +245,6 @@ describe('pixelsToCells()', () => {
     expect(pixelsToCells(31, DIR.VERTICAL)).toBe(1);
   });
 
-  test('窄屏按 28px 格距等比缩放吸附与松手容差', () => {
-    const original = TILE_WIDTH;
-    try {
-      _applyTileSize(26);
-      expect(pixelsToCells(10, DIR.HORIZONTAL)).toBe(0);
-      expect(pixelsToCells(-10, DIR.HORIZONTAL)).toBe(0);
-      expect(pixelsToCells(11, DIR.HORIZONTAL)).toBe(1);
-      expect(snapOffsetToGrid(20, DIR.HORIZONTAL)).toBe(20);
-      expect(snapOffsetToGrid(21, DIR.HORIZONTAL)).toBe(28);
-    } finally {
-      _applyTileSize(original);
-    }
-  });
-
   test('零像素返回0', () => {
     expect(pixelsToCells(0, DIR.HORIZONTAL)).toBe(0);
     expect(pixelsToCells(0, DIR.VERTICAL)).toBe(0);
@@ -312,4 +298,11 @@ describe('clampDelta()', () => {
   test('delta=0 原样返回', () => {
     expect(clampDelta(0, 5, 5)).toBe(0);
   });
+});
+
+test('传入实际格距时，横竖屏使用各自的格距计算拖动与吸附', () => {
+  expect(pixelsToCells(120, DIR.HORIZONTAL, 40)).toBe(3);
+  expect(pixelsToCells(-135, DIR.VERTICAL, 45)).toBe(-3);
+  expect(snapOffsetToGrid(74, DIR.HORIZONTAL, 40)).toBe(80);
+  expect(snapOffsetToGrid(-125, DIR.VERTICAL, 45)).toBe(-135);
 });

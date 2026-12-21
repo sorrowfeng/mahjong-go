@@ -1,85 +1,44 @@
 import { BOARD_COLS, BOARD_ROWS } from './constants.js';
 
-// boardState.js — 不可变棋盘数据结构与纯函数操作
-
-/**
- * BoardState = {
- *   grid: Array(BOARD_ROWS)[Array(BOARD_COLS)[TileInstance|null]],
- *   width: BOARD_COLS,
- *   height: BOARD_ROWS,
- * }
- * 所有变更返回新 BoardState，不修改原对象。
- */
-
-// 创建空棋盘
-function createEmptyBoard() {
-  return {
-    grid: Array.from({ length: BOARD_ROWS }, () => Array(BOARD_COLS).fill(null)),
-    width: BOARD_COLS,
-    height: BOARD_ROWS,
-  };
+export function createEmptyBoard(options = {}) {
+  return createBoardFromDeck([], options);
 }
 
-// 从牌数组创建已填满的棋盘（按行填入）
-// options: { width?, height? } 缺省用全局 BOARD_COLS/BOARD_ROWS。
-// 关卡棋盘可用更小/非满的尺寸；牌不足时格子为 null。
-function createBoardFromDeck(shuffledDeck, options = {}) {
-  const width = options.width || BOARD_COLS;
-  const height = options.height || BOARD_ROWS;
-  const grid = Array.from({ length: height }, (_, row) => {
-    return Array.from({ length: width }, (_, col) => {
-      const idx = row * width + col;
-      return shuffledDeck[idx] || null;
-    });
-  });
+// 按行填入；关卡可使用更小或未填满的棋盘。
+export function createBoardFromDeck(deck, { width = BOARD_COLS, height = BOARD_ROWS } = {}) {
+  const grid = Array.from({ length: height }, (_, row) =>
+    Array.from({ length: width }, (_, col) => deck[row * width + col] ?? null));
   return { grid, width, height };
 }
 
-// 获取指定位置的牌（越界返回 null）
-function getTile(state, row, col) {
-  if (row < 0 || row >= state.height || col < 0 || col >= state.width) return null;
-  return state.grid[row][col];
+export function getTile(state, row, col) {
+  return state.grid[row]?.[col] ?? null;
 }
 
-// 返回新 state，在指定位置放置（或清除）牌
-function setTile(state, row, col, tile) {
-  const newRow = state.grid[row].slice();
-  newRow[col] = tile;
-  const newGrid = state.grid.slice();
-  newGrid[row] = newRow;
-  return { ...state, grid: newGrid };
+export function setTile(state, row, col, tile) {
+  return setTiles(state, [{ row, col, tile }]);
 }
 
-// 批量设置多个格子（positions: [{row, col, tile}]）
-function setTiles(state, positions) {
-  // 先按行分组，只复制涉及的行，避免 O(n) 全量复制
-  const rowChanges = new Map();
-  for (const { row, col, tile } of positions) {
-    if (!rowChanges.has(row)) rowChanges.set(row, state.grid[row].slice());
-    rowChanges.get(row)[col] = tile;
+// 仅复制被写入的行；同一格的多次写入按顺序执行，便于处理移动前后重叠的牌组。
+export function setTiles(state, changes) {
+  const grid = state.grid.slice();
+  for (const { row, col, tile } of changes) {
+    if (grid[row] === state.grid[row]) grid[row] = grid[row].slice();
+    grid[row][col] = tile;
   }
-  const newGrid = state.grid.map((r, i) => rowChanges.get(i) || r);
-  return { ...state, grid: newGrid };
+  return { ...state, grid };
 }
 
-// 计算棋盘上剩余牌数
-function countRemainingTiles(state) {
+export function countRemainingTiles(state) {
   let count = 0;
-  for (let r = 0; r < state.height; r++) {
-    for (let c = 0; c < state.width; c++) {
-      if (state.grid[r][c] !== null) count++;
+  for (const row of state.grid) {
+    for (const tile of row) {
+      if (tile !== null) count++;
     }
   }
   return count;
 }
 
-// 深拷贝 BoardState（用于撤销栈）
-function cloneState(state) {
-  return {
-    grid: state.grid.map(row => row.slice()),
-    width: state.width,
-    height: state.height,
-  };
+export function cloneState(state) {
+  return { ...state, grid: state.grid.map(row => row.slice()) };
 }
-
-export { createEmptyBoard, createBoardFromDeck, getTile, setTile, setTiles, countRemainingTiles, cloneState };

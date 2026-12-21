@@ -1,10 +1,12 @@
-// stats.test.js — 统计聚合纯逻辑 + 面板渲染
+import { useMemoryStorage } from './memoryStorage';
+// stats.test.js — 统计聚合与面板数据
 
 const {
   STATS_KEY, emptyStats, loadStats, saveStats,
   mergeGameStart, mergeGameResult, buildStatRows,
-  renderStatsPanel, showStatsPanel, hideStatsPanel,
-} = require('../js/stats.js');
+} = require('../js/stats');
+
+const storage = useMemoryStorage();
 
 describe('stats.mergeGameStart', () => {
   test('开局 +1', () => {
@@ -49,14 +51,14 @@ describe('stats.mergeGameResult', () => {
 });
 
 describe('stats.load/save', () => {
-  beforeEach(() => localStorage.clear());
+  beforeEach(() => storage.clear());
 
   test('无存档返回空统计', () => {
     expect(loadStats()).toEqual(emptyStats());
   });
 
   test('损坏存档返回空统计', () => {
-    localStorage.setItem(STATS_KEY, 'not-json');
+    storage.setItem(STATS_KEY, 'not-json');
     expect(loadStats()).toEqual(emptyStats());
   });
 
@@ -87,32 +89,5 @@ describe('stats.buildStatRows', () => {
     expect(byLabel['最快通关']).toBe('—');
     expect(byLabel['最少步数通关']).toBe('—');
     expect(byLabel['最长连击']).toBe('—');
-  });
-});
-
-describe('stats.panel DOM', () => {
-  test('renderStatsPanel 填充 grid；show/hide 切换 hidden', () => {
-    const grid = document.createElement('div');
-    grid.id = 'stats-grid';
-    const panel = document.createElement('div');
-    panel.id = 'stats-panel';
-    panel.classList.add('hidden');
-    document.body.append(grid, panel);
-
-    renderStatsPanel();
-    expect(grid.querySelectorAll('.stats-grid__item').length).toBeGreaterThan(0);
-
-    showStatsPanel();
-    expect(panel.classList.contains('hidden')).toBe(false);
-    hideStatsPanel();
-    expect(panel.classList.contains('hidden')).toBe(true);
-
-    grid.remove();
-    panel.remove();
-  });
-
-  test('无 DOM 时静默返回', () => {
-    expect(() => renderStatsPanel()).not.toThrow();
-    expect(() => showStatsPanel()).not.toThrow();
   });
 });

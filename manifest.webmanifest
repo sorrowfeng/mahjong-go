@@ -1,13 +1,13 @@
 {
   "name": "麻将消消乐",
   "short_name": "麻将消消乐",
-  "description": "纯原生 JS 实现的网页麻将消消乐，支持点击消除、拖动消除、连锁消除与多种游戏模式。",
+  "description": "原生 HTML/CSS/JS 的水墨风麻将消消乐，复刻 macOS 桌面端的界面与完整玩法。",
   "lang": "zh-CN",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#f4f1e8",
-  "theme_color": "#c8d8cf",
+  "background_color": "#f6f3e9",
+  "theme_color": "#1f3f3a",
   "orientation": "any",
   "icons": [
     {

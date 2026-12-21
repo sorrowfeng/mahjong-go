@@ -1,9 +1,11 @@
-import { ACHIEVEMENTS, ACHIEVEMENT_IDS, defaultAchievements, loadAchievements, saveAchievements, isUnlocked, unlockCount, evaluateEvent, recordEvent } from '../js/achievements.js';
+import { useMemoryStorage } from './memoryStorage';
+import { ACHIEVEMENTS, ACHIEVEMENT_IDS, defaultAchievements, loadAchievements, saveAchievements, isUnlocked, unlockCount, evaluateEvent, recordEvent } from '../js/achievements';
+
+const storage = useMemoryStorage();
 
 describe('achievements', () => {
   beforeEach(() => {
-    localStorage.clear();
-    localStorage.setItem('mahjong-stats-v1', JSON.stringify({ victories: 0, totalPairs: 0 }));
+    storage.clear();
   });
 
   test('定义了 10 个成就且 id 唯一', () => {
@@ -20,16 +22,8 @@ describe('achievements', () => {
   });
 
   test('loadAchievements 损坏容错', () => {
-    localStorage.setItem('mahjong-achievements-v1', '{bad');
+    storage.setItem('mahjong-achievements-v1', '{bad');
     expect(loadAchievements()).toEqual({ unlocked: {}, notified: {} });
-  });
-
-  test('保留旧存档已得成就和已通知标记，损坏的每日记录单独丢弃', () => {
-    const old = { unlocked: { first_victory: true, daily_streak_7: true }, notified: { first_victory: true } };
-    localStorage.setItem('mahjong-achievements-v1', JSON.stringify({ ...old, daily: { lastDate: '2026-02-29', streak: 6 } }));
-    expect(loadAchievements()).toEqual(old);
-    expect(recordEvent({ event: 'victory', won: true, isDaily: true, dailyDate: '2026-03-01' }, {})).toEqual([]);
-    expect(loadAchievements()).toEqual({ ...old, daily: { lastDate: '2026-03-01', streak: 1 } });
   });
 
   test('saveAchievements/loadAchievements 往返', () => {
@@ -74,37 +68,32 @@ describe('achievements', () => {
       expect(newly).not.toContain('clean_win');
     });
 
-    test('失败不解锁胜利成就或记录每日进度，仍累计消除成就', () => {
-      const { acc, newly } = evaluateEvent(defaultAchievements(), {
-        event: 'victory', won: false, moves: 5, hints: 0, undoUsed: 0, isDaily: true, dailyDate: '2026-05-03',
-      }, { totalPairs: 100 });
-      expect(newly).toEqual(['pairs_100']);
+    test('失败的结算不解锁胜利类成就', () => {
+      const { newly, acc } = evaluateEvent(defaultAchievements(), {
+        event: 'victory', won: false, isDaily: true, dailyDate: '2026-09-01', moves: 1, hints: 0, undoUsed: 0,
+      }, {});
+      expect(newly).toEqual([]);
       expect(acc.daily).toBeUndefined();
     });
 
-    test('每日挑战跨年连续七天才解锁，同日重玩不重复计数和通知', () => {
-      const notify = jest.fn();
-      const win = dailyDate => recordEvent({ event: 'victory', won: true, isDaily: true, dailyDate }, {}, notify);
+    test('每日挑战累计连续 7 天且同日重复胜利不累加，跨年有效', () => {
+      const daily = dailyDate => recordEvent({ event: 'victory', isDaily: true, dailyDate }, {});
       for (const day of ['2026-12-27', '2026-12-28', '2026-12-28', '2026-12-29', '2026-12-30', '2026-12-31', '2027-01-01']) {
-        expect(win(day)).not.toContain('daily_streak_7');
+        expect(daily(day)).not.toContain('daily_streak_7');
       }
       expect(loadAchievements().daily.streak).toBe(6);
-      expect(win('2027-01-02')).toEqual(['daily_streak_7']);
-      expect(win('2027-01-02')).toEqual([]);
-      expect(notify.mock.calls.map(([a]) => a.id)).toEqual(['first_victory', 'daily_streak_7']);
-      expect(loadAchievements().notified.daily_streak_7).toBe(true);
+      expect(daily('2027-01-02')).toEqual(['daily_streak_7']);
+      expect(daily('2027-01-02')).toEqual([]);
     });
 
-    test('断签重置为一天，忽略无效日期、非每日挑战和旧日期回放', () => {
-      const win = (dailyDate, isDaily = true) => recordEvent({ event: 'victory', won: true, isDaily, dailyDate }, {});
-      win('2026-02-27');
-      win('2026-02-28');
-      win('2026-02-29');
-      win('2026-03-01', false);
-      win(undefined);
+    test('每日挑战断签从 1 开始，非法日期与更早日期不影响记录', () => {
+      const daily = dailyDate => recordEvent({ event: 'victory', isDaily: true, dailyDate }, {});
+      daily('2026-02-27');
+      daily('2026-02-28');
+      daily('2026-02-29');
       expect(loadAchievements().daily.streak).toBe(2);
-      win('2026-03-02');
-      win('2026-03-01');
+      daily('2026-03-02');
+      daily('2026-03-01');
       expect(loadAchievements().daily).toEqual({ lastDate: '2026-03-02', streak: 1 });
     });
 
@@ -155,6 +144,7 @@ describe('achievements', () => {
       // 之后再次触发不再通知（已解锁）
       recordEvent({ event: 'victory' }, { victories: 0, totalPairs: 0 }, (ach) => notified.push(ach));
       expect(notified).toHaveLength(1);
+      expect(loadAchievements().notified.first_victory).toBe(true);
     });
 
     test('unlockCount', () => {

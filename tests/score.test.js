@@ -1,11 +1,14 @@
-import { wavePoints, createScore, addWave, settleScore, defaultStarThresholds, recordScore, getBestScore, loadScores } from '../js/score.js';
+import { useMemoryStorage } from './memoryStorage';
+import { wavePoints, createScore, addWave, settleScore, defaultStarThresholds, recordScore, getBestScore, loadScores } from '../js/score';
 
-// 清理 localStorage，隔离每个用例
+const storage = useMemoryStorage();
+
+// 清理 storage，隔离每个用例
 beforeEach(() => {
-  localStorage.clear();
+  storage.clear();
 });
 
-describe('score.js 计分', () => {
+describe('score 计分', () => {
   test('wavePoints：基础分每对 100', () => {
     const r = wavePoints({ pairs: 1, chainIndex: 1, comboCount: 0 });
     expect(r.points).toBe(100);
@@ -94,7 +97,7 @@ describe('score.js 计分', () => {
   });
 });
 
-describe('score.js 分数榜', () => {
+describe('score 分数榜', () => {
   test('recordScore：记录最佳分，新纪录返回 isNewBest', () => {
     const r1 = recordScore({ mode: 'timed60', total: 800, stars: 2, elapsed: 30, moves: 20 });
     expect(r1.isNewBest).toBe(true);
@@ -119,7 +122,7 @@ describe('score.js 分数榜', () => {
   });
 
   test('loadScores：损坏数据返回空对象', () => {
-    localStorage.setItem('mahjong-scores-v1', 'not-json');
+    storage.setItem('mahjong-scores-v1', 'not-json');
     expect(loadScores()).toEqual({});
   });
 });

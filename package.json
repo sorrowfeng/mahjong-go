@@ -1,7 +1,7 @@
 {
   "name": "mahjong-xiaoxiaole",
-  "version": "1.2.0",
-  "description": "麻将消消乐游戏测试套件",
+  "version": "2.0.0-alpha.1",
+  "description": "麻将消消乐 Web 版：原生 HTML/CSS/JS 复刻 macOS 桌面端的界面与完整逻辑",
   "scripts": {
     "test": "jest --coverage",
     "test:watch": "jest --watch",

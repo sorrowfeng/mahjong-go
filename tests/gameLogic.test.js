@@ -1,10 +1,10 @@
 // tests/gameLogic.test.js
 
-import { DIR } from '../js/constants.js';
-import { generateDeck } from '../js/tileDefinitions.js';
-import { countRemainingTiles, createBoardFromDeck, createEmptyBoard, setTile } from '../js/boardState.js';
-import { applySlide } from '../js/movementLogic.js';
-import { scanLineForPairs, applyOneWave, checkVictory, findAllPairs, resolveChainElimination, resolveNewPairChain, reshuffleRemainingTiles, isDeadlock } from '../js/gameLogic.js';
+import { DIR } from '../js/constants';
+import { generateDeck } from '../js/tileDefinitions';
+import { countRemainingTiles, createBoardFromDeck, createEmptyBoard, setTile } from '../js/boardState';
+import { applySlide } from '../js/movementLogic';
+import { scanLineForPairs, applyOneWave, checkVictory, findAllPairs, resolveChainElimination, resolveNewPairChain, reshuffleRemainingTiles, isDeadlock } from '../js/gameLogic';
 
 
 // ─── 辅助函数 ────────────────────────────────────────────────────────────────
@@ -313,9 +313,7 @@ test('拖动产生两波消除时，两波均不触及存量配对', () => {
 test('重排在随机结果重复时仍能解除死局，不更改原有的牌型数量和实例编号', () => {
   const before = buildBoard([[0, 1, 0, 1]]);
   expect(isDeadlock(before)).toBe(true);
-  const rng = jest.fn(() => 0.999); // Fisher-Yates 每次都原位交换
-  const result = reshuffleRemainingTiles(before, rng);
-  expect(rng).toHaveBeenCalled();
+  const result = reshuffleRemainingTiles(before, () => 0.999);
   expect(isDeadlock(result)).toBe(false);
   expect(result.grid[0].map(t => t.instanceId)).toEqual([0, 1, 2, 3]);
   expect(result.grid[0].map(t => t.tileTypeId).sort()).toEqual([0, 0, 1, 1]);

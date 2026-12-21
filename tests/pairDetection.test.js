@@ -4,7 +4,7 @@
 // 用于打破 gameLogic ↔ hintSystem 循环依赖。此处直接从 pairDetection.js 导入，
 // 证明其作为叶子模块可被独立消费。
 
-import { scanLineForPairs, findAllPairs, hasAnyPair } from '../js/pairDetection.js';
+import { scanLineForPairs, findAllPairs, hasAnyPair } from '../js/pairDetection';
 
 // ─── 辅助 ────────────────────────────────────────────────────────────────
 function makeTile(tileTypeId, instanceId = tileTypeId) {
