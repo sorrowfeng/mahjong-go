@@ -1,6 +1,6 @@
 # 麻将消消乐 · Mahjong Go
 
-一款以江南湖景为背景的 macOS 单机消除游戏。点消一对麻将，或移动一整排紧挨的牌，创造新的配对和连锁。`main` 使用 Cocos Creator 3.8.8 和 TypeScript。Web 版独立维护在 `codex/web` 分支，两个版本使用独立存档。
+一款以江南湖景为背景的 macOS 单机消除游戏。点消一对麻将，或移动一整排紧挨的牌，创造新的配对和连锁。`main` 使用 Cocos Creator 3.8.8 和 TypeScript。Web 版独立维护在 `web` 分支，两个版本使用独立存档。
 
 ## 在 Mac 上运行
 
