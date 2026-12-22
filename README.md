@@ -22,7 +22,7 @@
 python3 -m http.server 8080 --bind 127.0.0.1
 ```
 
-打开 <http://127.0.0.1:8080/> 即可，不需要构建步骤。部署在 GitHub Pages 时，发布源为 `codex/web` 分支根目录。
+打开 <http://127.0.0.1:8080/> 即可，不需要构建步骤。部署在 GitHub Pages 时，发布源为 `web` 分支根目录。
 
 ## 与桌面端一致的内容
 
@@ -182,7 +182,7 @@ python3 -m http.server 8080 --bind 127.0.0.1
 # 打开 http://127.0.0.1:8080/
 ```
 
-手动请求 GitHub Pages 重建远端已推送的 `codex/web`：
+手动请求 GitHub Pages 重建远端已推送的 `web`：
 
 ```bash
 npm run deploy
